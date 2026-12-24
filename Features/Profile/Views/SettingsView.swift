@@ -66,7 +66,7 @@ struct SettingsView: View {
                         Button(L10n.requestVerifiedTick) {
                             Task { await viewModel.requestVerifiedTick() }
                         }
-                        .font(Font.Vedad.subheadline).weight(.semibold)
+                        .font(Font.Vedad.subheadline).fontWeight(.semibold)
                         .foregroundColor(Color.brandPrimary)
                     }
                 }
@@ -78,7 +78,7 @@ struct SettingsView: View {
                             Spacer()
                             Text(user.isPremium ? L10n.premiumActive : L10n.premiumInactive)
                                 .foregroundColor(user.isPremium ? Color.premiumGold : .secondary)
-                                .weight(.semibold)
+                                .fontWeight(.semibold)
                         }
                         if user.role == .superAdmin {
                             ForEach(viewModel.members.filter { $0.role != .superAdmin }) { member in
