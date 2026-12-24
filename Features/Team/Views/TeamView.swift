@@ -38,7 +38,7 @@ struct TeamView: View {
 
                     VStack(spacing: VedadSpacing.lg) {
                         if let member = rankMember {
-                            Text(member.displayName).font(Font.Vedad.title2).weight(.bold)
+                            Text(member.displayName).font(Font.Vedad.title2).fontWeight(.bold)
                             Text("@\(member.username)").font(Font.Vedad.subheadline).foregroundColor(.secondary)
 
                             VStack(alignment: .leading, spacing: VedadSpacing.md) {
@@ -93,9 +93,9 @@ struct TeamView: View {
                             .clipShape(Circle())
                         } else {
                             Circle().fill(Color.brandPrimary.opacity(0.2)).frame(width: 88, height: 88)
-                                .overlay(Text(String(team.name.prefix(1))).font(.title2.weight(.bold)).foregroundColor(.brandPrimary))
+                                .overlay(Text(String(team.name.prefix(1))).font(.title2.fontWeight(.bold)).foregroundColor(.brandPrimary))
                         }
-                        Text(team.name).font(Font.Vedad.title2).weight(.bold)
+                        Text(team.name).font(Font.Vedad.title2).fontWeight(.bold)
                         Text(team.bio).font(Font.Vedad.subheadline).foregroundColor(.secondary).multilineTextAlignment(.center)
                     }
                     .padding()
@@ -168,7 +168,7 @@ struct SectionHeader: View {
     let title: String
     var body: some View {
         HStack {
-            Text(title).font(Font.Vedad.headline).weight(.semibold)
+            Text(title).font(Font.Vedad.headline).fontWeight(.semibold)
             Spacer()
         }
         .padding(.horizontal, VedadSpacing.md)
@@ -182,8 +182,8 @@ struct EmptyState: View {
     let subtitle: String
     var body: some View {
         VStack(spacing: VedadSpacing.md) {
-            Image(systemName: icon).font(.system(size: 40)).foregroundColor(.tertiary)
-            Text(title).font(Font.Vedad.subheadline).weight(.medium)
+            Image(systemName: icon).font(.system(size: 40)).foregroundStyle(.tertiary)
+            Text(title).font(Font.Vedad.subheadline).fontWeight(.medium)
             Text(subtitle).font(Font.Vedad.caption2).foregroundColor(.secondary).multilineTextAlignment(.center)
         }
         .padding(VedadSpacing.lg)
@@ -198,12 +198,12 @@ struct AnnouncementRow: View {
     let announcement: Announcement
     var body: some View {
         VStack(alignment: .leading, spacing: VedadSpacing.xs) {
-            Text(announcement.title).font(Font.Vedad.subheadline).weight(.semibold)
+            Text(announcement.title).font(Font.Vedad.subheadline).fontWeight(.semibold)
             Text(announcement.message).font(Font.Vedad.body).foregroundColor(.primary)
             HStack {
                 Text(announcement.postedBy).font(Font.Vedad.caption2).foregroundColor(.secondary)
                 Spacer()
-                Text(announcement.createdAt.formatted(.dateTime.hour().minute())).font(Font.Vedad.caption2).foregroundColor(.tertiary)
+                Text(announcement.createdAt.formatted(.dateTime.hour().minute())).font(Font.Vedad.caption2).foregroundStyle(.tertiary)
             }
         }
         .padding(VedadSpacing.md)
@@ -218,9 +218,9 @@ struct RankRow: View {
     var body: some View {
         HStack(spacing: VedadSpacing.md) {
             RankBadge(rank: rank.title, colorHex: rank.colorHex)
-            Text(rank.title).font(Font.Vedad.subheadline).weight(.medium)
+            Text(rank.title).font(Font.Vedad.subheadline).fontWeight(.medium)
             Spacer()
-            Image(systemName: "chevron.right").font(Font.Vedad.caption2).foregroundColor(.tertiary)
+            Image(systemName: "chevron.right").font(Font.Vedad.caption2).foregroundStyle(.tertiary)
         }
         .padding(VedadSpacing.md)
         .background(Color.secondaryBackground)
@@ -240,9 +240,9 @@ struct MemberRow: View {
                 .overlay(Text(String(member.displayName.prefix(1))).font(.headline).foregroundColor(.brandPrimary))
             VStack(alignment: .leading, spacing: VedadSpacing.xs) {
                 HStack(spacing: VedadSpacing.xs) {
-                    Text(member.displayName).font(Font.Vedad.subheadline).weight(.semibold)
+                    Text(member.displayName).font(Font.Vedad.subheadline).fontWeight(.semibold)
                     if member.isPremium { PremiumBadge() }
-                    if member.isBanned { Text(L10n.bannedLabel).font(Font.Vedad.caption2).weight(.bold).foregroundColor(.error) }
+                    if member.isBanned { Text(L10n.bannedLabel).font(Font.Vedad.caption2).fontWeight(.bold).foregroundColor(.error) }
                 }
                 if let rank = member.rank {
                     RankBadge(rank: rank, colorHex: member.rankColorHex)
@@ -253,14 +253,14 @@ struct MemberRow: View {
                 Button(member.isBanned ? L10n.unbanLabel : L10n.banLabel) {
                     onBanUnban()
                 }
-                .font(Font.Vedad.caption2).weight(.semibold)
+                .font(Font.Vedad.caption2).fontWeight(.semibold)
                 .foregroundColor(member.isBanned ? Color.brandPrimary : Color.error)
             }
             if let onSetRank {
                 Button(L10n.setRank) {
                     onSetRank()
                 }
-                .font(Font.Vedad.caption2).weight(.semibold)
+                .font(Font.Vedad.caption2).fontWeight(.semibold)
                 .foregroundColor(Color.brandPrimary)
             }
         }
