@@ -6,8 +6,9 @@ options:
   xcodeVersion: "15.0"
 
 packages:
-  LocalPackage:
-    path: .
+  SocketIO:
+    url: https://github.com/socketio/socket.io-client-swift.git
+    from: "16.0.0"
 
 targets:
   VedadTeamApp:
@@ -21,8 +22,8 @@ targets:
       - path: Features
       - path: Shared
     dependencies:
-      - package: LocalPackage
-        product: VedadTeamApp
+      - package: SocketIO
+        product: SocketIO
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.vedadteam.app
