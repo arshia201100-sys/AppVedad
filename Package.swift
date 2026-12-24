@@ -8,9 +8,7 @@ let package = Package(
         .library(name: "VedadTeamApp", targets: ["VedadTeamApp"]),
     ],
     dependencies: [
-        // Socket.IO client for real-time chat (compatible with Node.js Socket.io server)
-        // به‌جای رنج قدیمی 1.6.0..<2.0.0 که خطا می‌دهد:
-.package(url: "https://github.com/socketio/socket.io-client-swift.git", from: "16.0.0"),
+        .package(url: "https://github.com/socketio/socket.io-client-swift.git", from: "16.0.0"),
     ],
     targets: [
         .target(
@@ -19,6 +17,13 @@ let package = Package(
                 .product(name: "SocketIO", package: "socket.io-client-swift"),
             ],
             path: ".",
-            exclude: ["backend", ".github"]),
+            exclude: [
+                "backend",
+                ".github",
+                "build",
+                "project.yml",
+                "README.md",
+            ]
+        ),
     ]
 )
