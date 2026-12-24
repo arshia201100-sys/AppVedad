@@ -1,7 +1,7 @@
 import SwiftUI
 import Combine
 
-/// مدیریت زبان اپ با ذخیره در UserDefaults و يتغییر لحظه‌ای بدون ری‌استارت
+/// مدیریت زبان اپ با ذخیره در UserDefaults و تغییر لحظه‌ای بدون ری‌استارت
 @MainActor
 final class LocaleViewModel: ObservableObject {
     static let shared = LocaleViewModel()
@@ -23,12 +23,11 @@ final class LocaleViewModel: ObservableObject {
            let lang = AppLanguage(rawValue: saved) {
             self.language = lang
         } else {
-            // زبان پیش‌فرض: فارسی اگر لوکال دستگاه فارسی است، ورنه انگلیسی
             self.language = Locale.current.language.languageCode?.identifier == "fa" ? .persian : .english
         }
     }
 
-    func switch(to language: AppLanguage) {
+    func setLanguage(_ language: AppLanguage) {
         self.language = language
     }
 }
