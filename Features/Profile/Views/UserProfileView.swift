@@ -37,7 +37,11 @@ struct UserProfileView: View {
                         .clipShape(Circle())
                     } else {
                         Circle().fill(Color.brandPrimary.opacity(0.2)).frame(width: 110, height: 110)
-                            .overlay(Text(String(user.displayName.prefix(1))).font(.title.fontWeight(.bold)).foregroundColor(.brandPrimary))
+                            .overlay(
+                                Text(String(user.displayName.prefix(1)))
+                                    .font(.title.weight(.bold))
+                                    .foregroundColor(.brandPrimary)
+                            )
                     }
                     Button(L10n.changeProfilePhoto) { /* image picker */ }
                         .font(Font.Vedad.caption2)
