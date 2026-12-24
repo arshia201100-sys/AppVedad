@@ -72,7 +72,7 @@ struct UserProfileView: View {
                         EmptyState(icon: "person.2.slash", title: languageEmptyState, subtitle: "")
                     } else {
                         ForEach(viewModel.members) { member in
-                            MemberRow(member: member, viewModel: viewModel)
+                            MemberRow(member: member)
                         }
                     }
 
