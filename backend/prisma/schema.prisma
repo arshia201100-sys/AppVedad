@@ -1,0 +1,86 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  MEMBER
+  ADMIN
+  SUPER_ADMIN
+}
+
+model User {
+  id            String    @id @default(uuid())
+  username      String    @unique
+  displayName   String
+  bio           String    @default("")
+  profileImageUrl String? @map("profile_image_url")
+  teamId        String?   @map("team_id")
+  rank          String?
+  rankColorHex  String?   @map("rank_color_hex")
+  role          Role      @default(MEMBER)
+  isBanned      Boolean   @default(false)
+  isPremium     Boolean   @default(false)
+  isVerified    Boolean   @default(false)
+  passwordHash  String    @map("password_hash")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  team          Team?     @relation("TeamMembers", fields: [teamId], references: [id], onDelete: SetNull)
+  ownedTeams    Team[]    @relation("TeamOwner")
+  announcements Announcement[] @relation("PostedAnnouncements")
+  chatMessages  ChatMessage[] @relation("SentMessages")
+
+  @@map("users")
+}
+
+model Team {
+  id          String   @id @default(uuid())
+  name        String
+  bio         String   @default("")
+  profileImageUrl String? @map("profile_image_url")
+  inviteCode  String   @unique @map("invite_code")
+  ownerId     String   @map("owner_id")
+  adminIds    String[] @default([]) @map("admin_ids")
+  memberIds   String[] @default([]) @map("member_ids")
+  announcement String?
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  owner       User     @relation("TeamOwner", fields: [ownerId], references: [id])
+  members     User[]   @relation("TeamMembers")
+  announcements Announcement[]
+  chatMessages ChatMessage[]
+
+  @@map("teams")
+}
+
+model Announcement {
+  id        String   @id @default(uuid())
+  teamId    String   @map("team_id")
+  title     String
+  message   String
+  postedBy  String   @map("posted_by")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  team        Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  postedByUser User   @relation("PostedAnnouncements", fields: [postedBy], references: [id])
+
+  @@map("announcements")
+}
+
+model ChatMessage {
+  id        String   @id @default(uuid())
+  teamId    String   @map("team_id")
+  senderId  String   @map("sender_id")
+  senderName String  @map("sender_name")
+  text      String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  team   Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  sender User   @relation("SentMessages", fields: [senderId], references: [id])
+
+  @@map("chat_messages")
+}

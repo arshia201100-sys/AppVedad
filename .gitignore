@@ -1,0 +1,21 @@
+# Swift / Xcode
+.build/
+DerivedData/
+*.xcodeproj/
+*.xcworkspace/
+.xcbuilddata/
+*.ipa
+*.xcuserstate
+.DS_Store
+
+# iOS build artifacts
+Payload/
+
+# Node / backend
+backend/node_modules/
+backend/.env
+backend/.env.local
+backend/.env.production
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*

@@ -1,0 +1,659 @@
+//
+//  AuthViewModel.swift
+//  VedadTeamApp
+//
+//  MVVM ViewModel for authentication, team management, and moderation.
+//  All heavy work goes through NetworkService (APIClient → real VPS backend,
+//  MockAPIClient for previews). Socket.IO gives real-time admin chat.
+//  @MainActor ensures all UI updates happen on main thread.
+//
+
+import SwiftUI
+import SocketIO
+
+@MainActor
+final class AuthViewModel: ObservableObject {
+    enum AppScreen: String, CaseIterable {
+        case splash, teamCodeLogin, profileSetup, requestSent, lobby, team, chat, userProfile, settings
+    }
+
+    // MARK: - Dependencies
+    private let networkService: NetworkService
+    private let router: AppRouter
+    private let locale: LocaleViewModel
+    private let storage = AuthStorage.shared
+    private let defaults = UserDefaults.standard
+
+    private let darkModeKey = "vedad_dark_mode"
+
+    // Socket.IO for real-time chat
+    private var socketManager: SocketManager?
+    private var socket: SocketIOClient?
+
+    // MARK: - Navigation State
+    @Published var screen: AppScreen = .splash
+    @Published var isDarkMode: Bool = false
+
+    // MARK: - Loading & Error
+    @Published var isLoading = false
+    @Published var errorMessage: String?
+
+    // MARK: - Data
+    @Published var currentUser: User?
+    @Published var currentTeam: Team?
+    @Published var teams: [Team] = []
+    @Published var members: [User] = []
+    @Published var announcements: [Announcement] = []
+    @Published var ranks: [Rank] = []
+    @Published var messages: [ChatMessage] = []
+
+    /// Team received from a successful team-code validation, awaiting profile setup.
+    private var pendingTeam: Team?
+
+    var colorScheme: ColorScheme? { isDarkMode ? .dark : .light }
+
+    /// True when a valid session token is stored.
+    var isLoggedIn: Bool { storage.token != nil }
+
+    init(networkService: NetworkService = APIClient(baseURL: APIConfig.baseURL),
+         router: AppRouter? = nil,
+         locale: LocaleViewModel? = nil) {
+        self.networkService = networkService
+        self.router = router ?? AppRouter()
+        self.locale = locale ?? LocaleViewModel.shared
+        // Restore persisted dark-mode preference
+        self._isDarkMode = Published(initialValue: defaults.bool(forKey: darkModeKey))
+    }
+
+    deinit {
+        disconnectSocket()
+    }
+
+    // MARK: - Session
+
+    /// Restore session from stored token (called on app launch).
+    func restoreSession() {
+        guard let token = storage.token else {
+            screen = .teamCodeLogin
+            return
+        }
+        if let client = networkService as? APIClient {
+            client.authToken = token
+        }
+        Task {
+            let meOk = await fetchMe()
+            if meOk, let teamId = currentUser?.teamId {
+                await fetchTeamData(teamId: teamId)
+                screen = .lobby
+                connectSocket(teamId: teamId)
+            } else {
+                clearSession()
+                screen = .teamCodeLogin
+            }
+        }
+    }
+
+    private func setAuthToken(_ token: String, userId: String) {
+        storage.token = token
+        storage.userId = userId
+        if let client = networkService as? APIClient {
+            client.authToken = token
+        }
+    }
+
+    private func clearSession() {
+        storage.clear()
+        disconnectSocket()
+        currentUser = nil
+        currentTeam = nil
+        members = []
+        announcements = []
+        ranks = []
+        messages = []
+        screen = .teamCodeLogin
+    }
+
+    // MARK: - Helpers
+
+    private func unwrap<T>(_ response: APIResponse<T>) throws -> T {
+        guard response.success, let data = response.data else {
+            throw NetworkError.serverError(response.error ?? L10n.errorUnknown)
+        }
+        return data
+    }
+
+    private func handleError(_ error: Error) {
+        if let netError = error as? NetworkError {
+            errorMessage = netError.errorDescription
+        } else {
+            errorMessage = L10n.errorUnknown
+        }
+        isLoading = false
+    }
+
+    private func run<T>(_ block: () async throws -> T) async -> T? {
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+        do {
+            return try await block()
+        } catch {
+            handleError(error)
+            return nil
+        }
+    }
+
+    // MARK: - Navigation
+
+    func navigateTo(_ route: AppRoute) {
+        router.push(route)
+    }
+
+    func pop() {
+        router.pop()
+    }
+
+    func popToRoot() {
+        router.popToRoot()
+    }
+
+    // MARK: - Auth: Team Code
+
+    /// Validate team invite code against the backend.
+    func validateTeamCode(_ code: String) async -> Bool {
+        guard !code.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
+        return await run {
+            let response: APIResponse<ValidatedTeam> = try await networkService.request(
+                AuthEndpoint.validateTeamCode(code.trimmingCharacters(in: .whitespaces).uppercased())
+            )
+            let team = try unwrap(response)
+            pendingTeam = Team(
+                id: team.teamId,
+                name: team.teamName,
+                bio: team.teamBio,
+                profileImageURL: nil,
+                inviteCode: team.inviteCode,
+                ownerId: "",
+                adminIds: [],
+                memberIds: [],
+                announcement: nil
+            )
+            return true
+        } ?? false
+    }
+
+    func setTeam(by code: String) {
+        currentTeam = pendingTeam
+    }
+
+    // MARK: - Auth: Profile Setup
+
+    func submitProfile(displayName: String, username: String, bio: String, password: String) async {
+        guard let teamId = pendingTeam?.id else {
+            errorMessage = L10n.errorUnknown
+            return
+        }
+
+        let result = await run {
+            let response: APIResponse<AuthResult> = try await networkService.request(
+                AuthEndpoint.setupProfile(displayName: displayName,
+                                          username: username,
+                                          bio: bio,
+                                          teamId: teamId,
+                                          password: password)
+            )
+            return try unwrap(response)
+        }
+
+        guard let result else { return }
+
+        setAuthToken(result.token, userId: result.user.id)
+        storage.username = result.user.username
+
+        var user = result.user
+        user.teamId = teamId
+        currentUser = user
+        currentTeam = pendingTeam
+        pendingTeam = nil
+
+        if let team = currentTeam {
+            await fetchTeamData(teamId: team.id)
+            connectSocket(teamId: team.id)
+        }
+
+        screen = .requestSent
+    }
+
+    func login(username: String, password: String) async {
+        let result = await run {
+            let response: APIResponse<AuthResult> = try await networkService.request(
+                AuthEndpoint.login(username: username, password: password)
+            )
+            return try unwrap(response)
+        }
+
+        guard let result else { return }
+
+        setAuthToken(result.token, userId: result.user.id)
+        storage.username = result.user.username
+
+        currentUser = result.user
+        if let teamId = result.user.teamId {
+            await fetchTeamData(teamId: teamId)
+            connectSocket(teamId: teamId)
+        }
+
+        screen = .lobby
+    }
+
+    /// Returns true when the session is valid and currentUser was restored.
+    @discardableResult
+    private func fetchMe() async -> Bool {
+        return await run {
+            let response: APIResponse<UserDTO> = try await networkService.request(AuthEndpoint.me)
+            let dto = try unwrap(response)
+            currentUser = User(from: dto)
+            return true
+        } ?? false
+    }
+
+    // MARK: - Team Data
+
+    func fetchTeamData(teamId: String) async {
+        _ = await run {
+            let response: APIResponse<TeamDTO> = try await networkService.request(TeamEndpoint.team(teamId))
+            let dto = try unwrap(response)
+
+            currentTeam = Team(
+                id: dto.id,
+                name: dto.name,
+                bio: dto.bio,
+                profileImageURL: dto.profileImageUrl,
+                inviteCode: dto.inviteCode,
+                ownerId: dto.ownerId,
+                adminIds: dto.adminIds,
+                memberIds: dto.memberIds,
+                announcement: dto.announcement
+            )
+
+            members = dto.members.map { User(from: $0) }
+            announcements = dto.announcements.map { Announcement(from: $0) }
+            ranks = members
+                .filter { $0.rank != nil }
+                .map { Rank(id: $0.id, title: $0.rank!, colorHex: $0.rankColorHex ?? "#9AA0A6", assignedTo: $0.id) }
+        }
+    }
+
+    func refreshTeamData() async {
+        guard let teamId = currentTeam?.id else { return }
+        await fetchTeamData(teamId: teamId)
+    }
+
+    // MARK: - Team Moderation
+
+    func toggleDarkMode() {
+        isDarkMode.toggle()
+        defaults.set(isDarkMode, forKey: darkModeKey)
+    }
+
+    func setRank(for userId: String, title: String, colorHex: String) async {
+        guard let teamId = currentTeam?.id else { return }
+        _ = await run {
+            let response: APIResponse<RankUpdateDTO> = try await networkService.request(
+                TeamEndpoint.setRank(teamId: teamId, userId: userId, title: title, colorHex: colorHex)
+            )
+            _ = try unwrap(response)
+            await refreshTeamData()
+        }
+    }
+
+    func banUser(_ userId: String) async {
+        guard let teamId = currentTeam?.id else { return }
+        _ = await run {
+            _ = try await networkService.request(TeamEndpoint.ban(teamId: teamId, userId: userId))
+            await refreshTeamData()
+        }
+    }
+
+    func unbanUser(_ userId: String) async {
+        guard let teamId = currentTeam?.id else { return }
+        _ = await run {
+            _ = try await networkService.request(TeamEndpoint.unban(teamId: teamId, userId: userId))
+            await refreshTeamData()
+        }
+    }
+
+    func togglePremium(for userId: String) async {
+        guard let teamId = currentTeam?.id else { return }
+        _ = await run {
+            _ = try await networkService.request(
+                TeamEndpoint.premium(teamId: teamId, userId: userId, isPremium: true)
+            )
+            await refreshTeamData()
+        }
+    }
+
+    func makeAdmin(_ userId: String) async {
+        guard let teamId = currentTeam?.id else { return }
+        _ = await run {
+            _ = try await networkService.request(TeamEndpoint.makeAdmin(teamId: teamId, userId: userId))
+            await refreshTeamData()
+        }
+    }
+
+    func removeAdmin(_ userId: String) async {
+        guard let teamId = currentTeam?.id else { return }
+        _ = await run {
+            _ = try await networkService.request(TeamEndpoint.removeAdmin(teamId: teamId, userId: userId))
+            await refreshTeamData()
+        }
+    }
+
+    func postAnnouncement(title: String, message: String) async {
+        guard let teamId = currentTeam?.id else { return }
+        _ = await run {
+            let response: APIResponse<AnnouncementDTO> = try await networkService.request(
+                TeamEndpoint.createAnnouncement(teamId: teamId, title: title, message: message)
+            )
+            _ = try unwrap(response)
+            await refreshTeamData()
+        }
+    }
+
+    // MARK: - User
+
+    func updateProfile(displayName: String? = nil, bio: String? = nil, profileImageUrl: String? = nil) async {
+        _ = await run {
+            let response: APIResponse<UserDTO> = try await networkService.request(
+                UserEndpoint.updateProfile(displayName: displayName, bio: bio, profileImageUrl: profileImageUrl)
+            )
+            let dto = try unwrap(response)
+            currentUser = User(from: dto)
+        }
+    }
+
+    func changePassword(currentPassword: String, newPassword: String) async {
+        _ = await run {
+            _: APIResponse<EmptyDTO> = try await networkService.request(
+                UserEndpoint.changePassword(currentPassword: currentPassword, newPassword: newPassword)
+            )
+        }
+    }
+
+    func requestVerifiedTick() async {
+        _ = await run {
+            let response: APIResponse<VerifiedTickDTO> = try await networkService.request(UserEndpoint.requestVerifiedTick)
+            let dto = try unwrap(response)
+            if dto.verified {
+                currentUser?.isVerified = true
+            }
+        }
+    }
+
+    func fetchSettings() async {
+        _ = await run {
+            _: APIResponse<SettingsDTO> = try await networkService.request(UserEndpoint.settings)
+        }
+    }
+
+    func saveSettings(notifications: Bool, profileColor: String, darkMode: Bool, language: String) async {
+        _ = await run {
+            _: APIResponse<EmptyDTO> = try await networkService.request(
+                UserEndpoint.updateSettings(notifications: notifications,
+                                            profileColor: profileColor,
+                                            darkMode: darkMode,
+                                            language: language)
+            )
+            isDarkMode = darkMode
+            defaults.set(darkMode, forKey: darkModeKey)
+        }
+    }
+
+    // MARK: - Chat (real-time via Socket.IO + REST)
+
+    func fetchMessages(teamId: String, limit: Int = 50) async {
+        _ = await run {
+            let response: APIResponse<MessagesDTO> = try await networkService.request(
+                ChatEndpoint.messages(teamId: teamId, limit: limit, before: nil)
+            )
+            let dto = try unwrap(response)
+            messages = dto.messages.map { ChatMessage(from: $0) }
+        }
+    }
+
+    func sendMessage(_ text: String) async {
+        guard let teamId = currentTeam?.id else { return }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        // Prefer real-time Socket.IO: server persists + broadcasts to the team room,
+        // and the sender receives its own message back through the `new-message` listener.
+        if socket?.connectionStatus == .connected {
+            socket?.emit("send-message", ["teamId": teamId, "text": trimmed])
+        } else {
+            // REST fallback when socket is disconnected; refetch to reconcile history.
+            _ = await run {
+                let response: APIResponse<ChatMessageDTO> = try await networkService.request(
+                    ChatEndpoint.sendMessage(teamId: teamId, text: trimmed)
+                )
+                _ = try unwrap(response)
+                await fetchMessages(teamId: teamId)
+            }
+        }
+    }
+
+    /// Delete an announcement (admin / super-admin only).
+    func deleteAnnouncement(_ id: String) async {
+        guard let teamId = currentTeam?.id else { return }
+        _ = await run {
+            _ = try await networkService.request(AnnouncementEndpoint.delete(id))
+            await refreshTeamData()
+        }
+    }
+
+    func connectSocket(teamId: String) {
+        disconnectSocket()
+        guard let url = URL(string: APIConfig.baseURL) else { return }
+
+        var config: [SocketIOClientOption] = [
+            .log(false),
+            .compress,
+            .forceWebsockets(true),
+        ]
+        if let token = storage.token {
+            config.append(.extraHeaders(["Authorization": "Bearer \(token)"]))
+        }
+
+        socketManager = SocketManager(socketURL: url, config: config)
+        socket = socketManager?.defaultSocket
+
+        socket?.on(clientEvent: .connect) { [weak self] _, _ in
+            Task { @MainActor in
+                self?.socket?.emit("join-team", teamId)
+            }
+        }
+
+        socket?.on("new-message") { [weak self] data, _ in
+            guard let dict = data[0] as? [String: Any],
+                  let id = dict["id"] as? String,
+                  let text = dict["text"] as? String else { return }
+            let msg = ChatMessage(
+                id: id,
+                teamId: dict["teamId"] as? String ?? "",
+                senderId: dict["senderId"] as? String ?? "",
+                senderName: dict["senderName"] as? String ?? "",
+                text: text,
+                createdAt: Self.date(from: dict["createdAt"])
+            )
+            Task { @MainActor in
+                // Avoid duplicates from optimistic local message
+                if !self?.messages.contains(where: { $0.id == id }) ?? true {
+                    self?.messages.append(msg)
+                }
+            }
+        }
+
+        socket?.connect()
+    }
+
+    func disconnectSocket() {
+        socket?.disconnect()
+        socket = nil
+        socketManager = nil
+    }
+
+    private static func date(from value: Any) -> Date {
+        if let str = value as? String {
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            if let date = formatter.date(from: str) { return date }
+            formatter.formatOptions = .withInternetDateTime
+            return formatter.date(from: str) ?? Date()
+        }
+        return Date()
+    }
+
+    // MARK: - Computed
+
+    var isCurrentUserAdmin: Bool {
+        guard let user = currentUser, let team = currentTeam else { return false }
+        return team.adminIds.contains(user.id) || user.role == .superAdmin || user.role == .admin
+    }
+
+    var isSuperAdmin: Bool {
+        currentUser?.role == .superAdmin
+    }
+
+    func logout() {
+        clearSession()
+    }
+}
+
+// MARK: - DTOs
+
+private struct ValidatedTeam: Decodable {
+    let teamId: String
+    let teamName: String
+    let teamBio: String
+    let inviteCode: String
+    let memberCount: Int
+}
+
+private struct AuthResult: Decodable {
+    let user: UserDTO
+    let token: String
+}
+
+private struct UserDTO: Decodable {
+    let id: String
+    let username: String
+    let displayName: String
+    let bio: String
+    let profileImageUrl: String?
+    let teamId: String?
+    let rank: String?
+    let rankColorHex: String?
+    let role: String
+    let isBanned: Bool
+    let isPremium: Bool
+    let isVerified: Bool
+    let createdAt: Date
+}
+
+extension User {
+    init(from dto: UserDTO) {
+        self.id = dto.id
+        self.username = dto.username
+        self.displayName = dto.displayName
+        self.bio = dto.bio
+        self.profileImageURL = dto.profileImageUrl
+        self.teamId = dto.teamId
+        self.rank = dto.rank
+        self.rankColorHex = dto.rankColorHex
+        self.role = UserRole(rawValue: dto.role.lowercased()) ?? .member
+        self.isBanned = dto.isBanned
+        self.isPremium = dto.isPremium
+        self.isVerified = dto.isVerified
+        self.createdAt = dto.createdAt
+    }
+}
+
+private struct TeamDTO: Decodable {
+    let id: String
+    let name: String
+    let bio: String
+    let profileImageUrl: String?
+    let inviteCode: String
+    let ownerId: String
+    let adminIds: [String]
+    let memberIds: [String]
+    let announcement: String?
+    let members: [UserDTO]
+    let announcements: [AnnouncementDTO]
+}
+
+private struct AnnouncementDTO: Decodable {
+    let id: String
+    let teamId: String
+    let title: String
+    let message: String
+    let postedBy: String
+    let createdAt: Date
+}
+
+extension Announcement {
+    init(from dto: AnnouncementDTO) {
+        self.id = dto.id
+        self.teamId = dto.teamId
+        self.title = dto.title
+        self.message = dto.message
+        self.postedBy = dto.postedBy
+        self.createdAt = dto.createdAt
+    }
+}
+
+private struct RankUpdateDTO: Decodable {
+    let id: String
+    let displayName: String
+    let rank: String?
+    let rankColorHex: String?
+}
+
+private struct MessagesDTO: Decodable {
+    let messages: [ChatMessageDTO]
+    let count: Int
+}
+
+private struct ChatMessageDTO: Decodable {
+    let id: String
+    let teamId: String
+    let senderId: String
+    let senderName: String
+    let text: String
+    let createdAt: Date
+}
+
+extension ChatMessage {
+    init(from dto: ChatMessageDTO) {
+        self.id = dto.id
+        self.teamId = dto.teamId
+        self.senderId = dto.senderId
+        self.senderName = dto.senderName
+        self.text = dto.text
+        self.createdAt = dto.createdAt
+    }
+}
+
+private struct VerifiedTickDTO: Decodable {
+    let verified: Bool
+    let message: String
+}
+
+private struct SettingsDTO: Decodable {
+    let notifications: Bool
+    let profileColor: String
+    let darkMode: Bool
+    let language: String
+}
+
+private struct EmptyDTO: Decodable {}
