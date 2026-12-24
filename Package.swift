@@ -16,19 +16,8 @@ let package = Package(
             dependencies: [
                 .product(name: "SocketIO", package: "socket.io-client-swift"),
             ],
-            path: ".",
-            exclude: [
-                "backend",
-                ".github",
-                "build",
-                "project.yml",
-                "README.md",
-                "VedadTeamApp.xcodeproj",
-                "Features",
-                "Core",
-                "App",
-                "Resources",
-            ]
+            path: "PackageSources",
+            exclude: []
         ),
     ]
 )
