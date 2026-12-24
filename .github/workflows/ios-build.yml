@@ -34,11 +34,12 @@ jobs:
           fi
           ls -la
 
-      - name: Hide Package.swift to avoid Xcode target conflict
+      - name: Patch Package.swift target name to avoid duplicate product collision
         run: |
           set -euo pipefail
-          if [ -f "Package.swift" ] && ls *.xcodeproj 1>/dev/null 2>&1; then
-            mv Package.swift Package.swift.bak
+          if [ -f "Package.swift" ]; then
+            sed -i '' 's/"VedadTeamApp"/"VedadTeamAppPackage"/g' Package.swift
+            sed -i '' '/README\.md/d' Package.swift
           fi
 
       - name: Clean stale SPM/build caches
@@ -49,15 +50,15 @@ jobs:
       - name: Build for iOS Device (Release, unsigned)
         run: |
           set -euo pipefail
-          WS=$(find . -maxdepth 3 -name "*.xcworkspace" -not -path "*/.*" | head -n 1 || true)
           PROJ=$(find . -maxdepth 3 -name "*.xcodeproj" -not -path "*/.*" | head -n 1 || true)
+          WS=$(find . -maxdepth 3 -name "*.xcworkspace" -not -path "*/.*" -not -path "*.xcodeproj/*" | head -n 1 || true)
 
-          if [ -n "$WS" ]; then
-            PROJECT_ARGS=(-workspace "$WS")
-          elif [ -n "$PROJ" ]; then
+          if [ -n "$PROJ" ]; then
             PROJECT_ARGS=(-project "$PROJ")
+          elif [ -n "$WS" ]; then
+            PROJECT_ARGS=(-workspace "$WS")
           else
-            echo "❌ Neither .xcworkspace nor .xcodeproj found in repo."
+            echo "❌ Neither .xcodeproj nor .xcworkspace found in repo."
             exit 1
           fi
 
