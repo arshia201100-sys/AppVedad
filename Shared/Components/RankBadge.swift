@@ -13,7 +13,7 @@ struct RankBadge: View {
         if let rank = rank, !rank.isEmpty {
             Text(rank)
                 .font(Font.Vedad.caption2)
-                .weight(.bold)
+                .fontWeight(.bold)
                 .padding(.horizontal, VedadSpacing.sm)
                 .padding(.vertical, VedadSpacing.xs)
                 .background(
