@@ -93,7 +93,7 @@ struct TeamView: View {
                             .clipShape(Circle())
                         } else {
                             Circle().fill(Color.brandPrimary.opacity(0.2)).frame(width: 88, height: 88)
-                                .overlay(Text(String(team.name.prefix(1))).font(.title2.fontWeight(.bold)).foregroundColor(.brandPrimary))
+                                .overlay(Text(String(team.name.prefix(1))).font(.title2.weight(.bold)).foregroundColor(.brandPrimary))
                         }
                         Text(team.name).font(Font.Vedad.title2).fontWeight(.bold)
                         Text(team.bio).font(Font.Vedad.subheadline).foregroundColor(.secondary).multilineTextAlignment(.center)
@@ -139,7 +139,6 @@ struct TeamView: View {
                     ForEach(viewModel.members) { member in
                         MemberRow(
                             member: member,
-                            viewModel: viewModel,
                             onBanUnban: viewModel.isCurrentUserAdmin && member.id != viewModel.currentUser?.id ? {
                                 Task {
                                     if member.isBanned {
