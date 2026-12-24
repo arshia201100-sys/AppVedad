@@ -3,7 +3,7 @@
 //  VedadTeamApp
 //
 //  MVVM ViewModel for authentication, team management, and moderation.
-//  All heavy work goes through NetworkService (APIClient → real VPS backend,
+//  All heavy work goes through NetworkService (APIClient -> real VPS backend,
 //  MockAPIClient for previews). Socket.IO gives real-time admin chat.
 //  @MainActor ensures all UI updates happen on main thread.
 //
@@ -187,6 +187,7 @@ final class AuthViewModel: ObservableObject {
     }
 
     func setTeam(by code: String) {
+        _ = code
         currentTeam = pendingTeam
     }
 
@@ -214,7 +215,7 @@ final class AuthViewModel: ObservableObject {
         setAuthToken(result.token, userId: result.user.id)
         storage.username = result.user.username
 
-        var user = result.user
+        var user = User(from: result.user)
         user.teamId = teamId
         currentUser = user
         currentTeam = pendingTeam
@@ -241,8 +242,9 @@ final class AuthViewModel: ObservableObject {
         setAuthToken(result.token, userId: result.user.id)
         storage.username = result.user.username
 
-        currentUser = result.user
-        if let teamId = result.user.teamId {
+        let user = User(from: result.user)
+        currentUser = user
+        if let teamId = user.teamId {
             await fetchTeamData(teamId: teamId)
             connectSocket(teamId: teamId)
         }
@@ -314,9 +316,7 @@ final class AuthViewModel: ObservableObject {
     func banUser(_ userId: String) async {
         guard let teamId = currentTeam?.id else { return }
         _ = await run {
-            let _: APIResponse<EmptyDTO> = try await networkService.request(
-                TeamEndpoint.ban(teamId: teamId, userId: userId)
-            )
+            let _: APIResponse<EmptyDTO> = try await networkService.request(TeamEndpoint.ban(teamId: teamId, userId: userId))
             await refreshTeamData()
         }
     }
@@ -324,9 +324,7 @@ final class AuthViewModel: ObservableObject {
     func unbanUser(_ userId: String) async {
         guard let teamId = currentTeam?.id else { return }
         _ = await run {
-            let _: APIResponse<EmptyDTO> = try await networkService.request(
-                TeamEndpoint.unban(teamId: teamId, userId: userId)
-            )
+            let _: APIResponse<EmptyDTO> = try await networkService.request(TeamEndpoint.unban(teamId: teamId, userId: userId))
             await refreshTeamData()
         }
     }
@@ -344,9 +342,7 @@ final class AuthViewModel: ObservableObject {
     func makeAdmin(_ userId: String) async {
         guard let teamId = currentTeam?.id else { return }
         _ = await run {
-            let _: APIResponse<EmptyDTO> = try await networkService.request(
-                TeamEndpoint.makeAdmin(teamId: teamId, userId: userId)
-            )
+            let _: APIResponse<EmptyDTO> = try await networkService.request(TeamEndpoint.makeAdmin(teamId: teamId, userId: userId))
             await refreshTeamData()
         }
     }
@@ -354,9 +350,7 @@ final class AuthViewModel: ObservableObject {
     func removeAdmin(_ userId: String) async {
         guard let teamId = currentTeam?.id else { return }
         _ = await run {
-            let _: APIResponse<EmptyDTO> = try await networkService.request(
-                TeamEndpoint.removeAdmin(teamId: teamId, userId: userId)
-            )
+            let _: APIResponse<EmptyDTO> = try await networkService.request(TeamEndpoint.removeAdmin(teamId: teamId, userId: userId))
             await refreshTeamData()
         }
     }
@@ -438,7 +432,7 @@ final class AuthViewModel: ObservableObject {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
-        if socket?.connectionStatus == .connected {
+        if socket?.status == .connected {
             socket?.emit("send-message", ["teamId": teamId, "text": trimmed])
         } else {
             _ = await run {
@@ -464,15 +458,16 @@ final class AuthViewModel: ObservableObject {
         disconnectSocket()
         guard let url = URL(string: APIConfig.baseURL) else { return }
 
-        var config: [SocketIOClientOption] = [
+        var options: [SocketIOClientOption] = [
             .log(false),
             .compress,
             .forceWebsockets(true),
         ]
         if let token = storage.token {
-            config.append(.extraHeaders(["Authorization": "Bearer \(token)"]))
+            options.append(.extraHeaders(["Authorization": "Bearer \(token)"]))
         }
 
+        let config = SocketIOClientConfiguration(options)
         socketManager = SocketManager(socketURL: url, config: config)
         socket = socketManager?.defaultSocket
 
@@ -483,8 +478,7 @@ final class AuthViewModel: ObservableObject {
         }
 
         socket?.on("new-message") { [weak self] data, _ in
-            guard let first = data.first,
-                  let dict = first as? [String: Any],
+            guard let dict = data.first as? [String: Any],
                   let id = dict["id"] as? String,
                   let text = dict["text"] as? String else { return }
             let msg = ChatMessage(
@@ -493,10 +487,10 @@ final class AuthViewModel: ObservableObject {
                 senderId: dict["senderId"] as? String ?? "",
                 senderName: dict["senderName"] as? String ?? "",
                 text: text,
-                createdAt: Self.date(from: dict["createdAt"] as Any)
+                createdAt: Self.date(from: dict["createdAt"])
             )
             Task { @MainActor in
-                if !(self?.messages.contains(where: { $0.id == id }) ?? false) {
+                if !self?.messages.contains(where: { $0.id == id }) ?? true {
                     self?.messages.append(msg)
                 }
             }
@@ -511,7 +505,7 @@ final class AuthViewModel: ObservableObject {
         socketManager = nil
     }
 
-    private static func date(from value: Any) -> Date {
+    private static func date(from value: Any?) -> Date {
         if let str = value as? String {
             let formatter = ISO8601DateFormatter()
             formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -559,7 +553,7 @@ private struct UserDTO: Decodable {
     let displayName: String
     let bio: String
     let profileImageUrl: String?
-    let teamId: String?
+    var teamId: String?
     let rank: String?
     let rankColorHex: String?
     let role: String
@@ -570,7 +564,7 @@ private struct UserDTO: Decodable {
 }
 
 extension User {
-    init(from dto: UserDTO) {
+    fileprivate init(from dto: UserDTO) {
         self.id = dto.id
         self.username = dto.username
         self.displayName = dto.displayName
@@ -611,7 +605,7 @@ private struct AnnouncementDTO: Decodable {
 }
 
 extension Announcement {
-    init(from dto: AnnouncementDTO) {
+    fileprivate init(from dto: AnnouncementDTO) {
         self.id = dto.id
         self.teamId = dto.teamId
         self.title = dto.title
@@ -643,7 +637,7 @@ private struct ChatMessageDTO: Decodable {
 }
 
 extension ChatMessage {
-    init(from dto: ChatMessageDTO) {
+    fileprivate init(from dto: ChatMessageDTO) {
         self.id = dto.id
         self.teamId = dto.teamId
         self.senderId = dto.senderId
