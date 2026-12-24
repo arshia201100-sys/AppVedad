@@ -42,7 +42,7 @@ struct TeamCodeLoginView: View {
                 }
 
                 GlassButton(title: L10n.verifyCodeButton, icon: "checkmark.circle.fill") {
-                    UIApplication.shared.endEditing()
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                     isChecking = true
                     Task {
                         let ok = await viewModel.validateTeamCode(code)
