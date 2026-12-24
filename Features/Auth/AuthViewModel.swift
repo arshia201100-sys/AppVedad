@@ -61,12 +61,16 @@ final class AuthViewModel: ObservableObject {
         self.networkService = networkService
         self.router = router ?? AppRouter()
         self.locale = locale ?? LocaleViewModel.shared
-        // Restore persisted dark-mode preference
         self._isDarkMode = Published(initialValue: defaults.bool(forKey: darkModeKey))
     }
 
     deinit {
-        disconnectSocket()
+        let activeSocket = socket
+        let activeManager = socketManager
+        Task { @MainActor in
+            activeSocket?.disconnect()
+            _ = activeManager
+        }
     }
 
     // MARK: - Session
@@ -310,7 +314,9 @@ final class AuthViewModel: ObservableObject {
     func banUser(_ userId: String) async {
         guard let teamId = currentTeam?.id else { return }
         _ = await run {
-            _ = try await networkService.request(TeamEndpoint.ban(teamId: teamId, userId: userId))
+            let _: APIResponse<EmptyDTO> = try await networkService.request(
+                TeamEndpoint.ban(teamId: teamId, userId: userId)
+            )
             await refreshTeamData()
         }
     }
@@ -318,7 +324,9 @@ final class AuthViewModel: ObservableObject {
     func unbanUser(_ userId: String) async {
         guard let teamId = currentTeam?.id else { return }
         _ = await run {
-            _ = try await networkService.request(TeamEndpoint.unban(teamId: teamId, userId: userId))
+            let _: APIResponse<EmptyDTO> = try await networkService.request(
+                TeamEndpoint.unban(teamId: teamId, userId: userId)
+            )
             await refreshTeamData()
         }
     }
@@ -326,7 +334,7 @@ final class AuthViewModel: ObservableObject {
     func togglePremium(for userId: String) async {
         guard let teamId = currentTeam?.id else { return }
         _ = await run {
-            _ = try await networkService.request(
+            let _: APIResponse<EmptyDTO> = try await networkService.request(
                 TeamEndpoint.premium(teamId: teamId, userId: userId, isPremium: true)
             )
             await refreshTeamData()
@@ -336,7 +344,9 @@ final class AuthViewModel: ObservableObject {
     func makeAdmin(_ userId: String) async {
         guard let teamId = currentTeam?.id else { return }
         _ = await run {
-            _ = try await networkService.request(TeamEndpoint.makeAdmin(teamId: teamId, userId: userId))
+            let _: APIResponse<EmptyDTO> = try await networkService.request(
+                TeamEndpoint.makeAdmin(teamId: teamId, userId: userId)
+            )
             await refreshTeamData()
         }
     }
@@ -344,7 +354,9 @@ final class AuthViewModel: ObservableObject {
     func removeAdmin(_ userId: String) async {
         guard let teamId = currentTeam?.id else { return }
         _ = await run {
-            _ = try await networkService.request(TeamEndpoint.removeAdmin(teamId: teamId, userId: userId))
+            let _: APIResponse<EmptyDTO> = try await networkService.request(
+                TeamEndpoint.removeAdmin(teamId: teamId, userId: userId)
+            )
             await refreshTeamData()
         }
     }
@@ -374,7 +386,7 @@ final class AuthViewModel: ObservableObject {
 
     func changePassword(currentPassword: String, newPassword: String) async {
         _ = await run {
-            _: APIResponse<EmptyDTO> = try await networkService.request(
+            let _: APIResponse<EmptyDTO> = try await networkService.request(
                 UserEndpoint.changePassword(currentPassword: currentPassword, newPassword: newPassword)
             )
         }
@@ -392,13 +404,13 @@ final class AuthViewModel: ObservableObject {
 
     func fetchSettings() async {
         _ = await run {
-            _: APIResponse<SettingsDTO> = try await networkService.request(UserEndpoint.settings)
+            let _: APIResponse<SettingsDTO> = try await networkService.request(UserEndpoint.settings)
         }
     }
 
     func saveSettings(notifications: Bool, profileColor: String, darkMode: Bool, language: String) async {
         _ = await run {
-            _: APIResponse<EmptyDTO> = try await networkService.request(
+            let _: APIResponse<EmptyDTO> = try await networkService.request(
                 UserEndpoint.updateSettings(notifications: notifications,
                                             profileColor: profileColor,
                                             darkMode: darkMode,
@@ -426,12 +438,9 @@ final class AuthViewModel: ObservableObject {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
-        // Prefer real-time Socket.IO: server persists + broadcasts to the team room,
-        // and the sender receives its own message back through the `new-message` listener.
         if socket?.connectionStatus == .connected {
             socket?.emit("send-message", ["teamId": teamId, "text": trimmed])
         } else {
-            // REST fallback when socket is disconnected; refetch to reconcile history.
             _ = await run {
                 let response: APIResponse<ChatMessageDTO> = try await networkService.request(
                     ChatEndpoint.sendMessage(teamId: teamId, text: trimmed)
@@ -444,9 +453,9 @@ final class AuthViewModel: ObservableObject {
 
     /// Delete an announcement (admin / super-admin only).
     func deleteAnnouncement(_ id: String) async {
-        guard let teamId = currentTeam?.id else { return }
+        guard currentTeam?.id != nil else { return }
         _ = await run {
-            _ = try await networkService.request(AnnouncementEndpoint.delete(id))
+            let _: APIResponse<EmptyDTO> = try await networkService.request(AnnouncementEndpoint.delete(id))
             await refreshTeamData()
         }
     }
@@ -474,7 +483,8 @@ final class AuthViewModel: ObservableObject {
         }
 
         socket?.on("new-message") { [weak self] data, _ in
-            guard let dict = data[0] as? [String: Any],
+            guard let first = data.first,
+                  let dict = first as? [String: Any],
                   let id = dict["id"] as? String,
                   let text = dict["text"] as? String else { return }
             let msg = ChatMessage(
@@ -483,11 +493,10 @@ final class AuthViewModel: ObservableObject {
                 senderId: dict["senderId"] as? String ?? "",
                 senderName: dict["senderName"] as? String ?? "",
                 text: text,
-                createdAt: Self.date(from: dict["createdAt"])
+                createdAt: Self.date(from: dict["createdAt"] as Any)
             )
             Task { @MainActor in
-                // Avoid duplicates from optimistic local message
-                if !self?.messages.contains(where: { $0.id == id }) ?? true {
+                if !(self?.messages.contains(where: { $0.id == id }) ?? false) {
                     self?.messages.append(msg)
                 }
             }
