@@ -9,9 +9,9 @@ actor APIClient: NetworkService {
     private let session: URLSession
     private let baseURL: String
     private let decoder: JSONDecoder
-    /// non-isolated so AuthViewModel (@MainActor) can set the token before requests;
+    /// nonisolated(unsafe) so AuthViewModel (@MainActor) can set the token before requests;
     /// reads happen only inside this actor's `request` method.
-    nonisolated var authToken: String?
+    nonisolated(unsafe) var authToken: String?
 
     init(baseURL: String, session: URLSession = .shared) {
         self.baseURL = baseURL
