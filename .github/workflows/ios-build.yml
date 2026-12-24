@@ -15,40 +15,72 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Select Xcode
+      - name: Select latest Xcode & print version
         run: |
-          if [ -d "/Applications/Xcode_15.app" ]; then
-            sudo xcode-select -switch /Applications/Xcode_15.app
+          XCODE_APP=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$XCODE_APP" ]; then
+            sudo xcode-select -switch "$XCODE_APP"
           fi
           xcodebuild -version
 
-      - name: Generate Xcode project from Swift Package
-        run: swift package generate-xcodeproj
+      - name: Resolve project (XcodeGen fallback for SPM)
+        run: |
+          if [ -f "project.yml" ] && ! ls *.xcodeproj 1>/dev/null 2>&1; then
+            brew install xcodegen
+            xcodegen generate
+          fi
 
       - name: Build for iOS Device (Release, unsigned)
         run: |
+          set -euo pipefail
+          PROJECT_ARGS=()
+          if ls *.xcworkspace 1>/dev/null 2>&1; then
+            WS=$(ls *.xcworkspace | head -n 1)
+            PROJECT_ARGS=(-workspace "$WS")
+          elif ls *.xcodeproj 1>/dev/null 2>&1; then
+            PROJ=$(ls *.xcodeproj | head -n 1)
+            PROJECT_ARGS=(-project "$PROJ")
+          else
+            echo "❌ Neither .xcworkspace nor .xcodeproj found. Add an Xcode project or project.yml (XcodeGen)."
+            exit 1
+          fi
+
           xcodebuild \
+            "${PROJECT_ARGS[@]}" \
             -scheme VedadTeamApp \
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build/DerivedData \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
             build
 
       - name: Package unsigned IPA (Payload structure)
         run: |
-          APP_PATH=$(find build/DerivedData -name "VedadTeamApp.app" -type d | head -n 1)
-          echo "Found app at: $APP_PATH"
-          if [ -z "$APP_PATH" ]; then
+          set -euo pipefail
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/VedadTeamApp.app"
+          if [ ! -d "$APP_PATH" ]; then
+            APP_PATH=$(find build/DerivedData/Build/Products -name "VedadTeamApp.app" -type d | head -n 1 || true)
+          fi
+
+          echo "Found app at: ${APP_PATH:-none}"
+          if [ -z "${APP_PATH:-}" ] || [ ! -d "$APP_PATH" ]; then
             echo "❌ .app bundle not found!"
             exit 1
           fi
-          rm -rf build/ipa
+
+          rm -rf build/ipa build/VedadTeamApp-unsigned.ipa
           mkdir -p build/ipa/Payload
-          cp -R "$APP_PATH" build/ipa/Payload/VedadTeamApp.app
-          cd build/ipa
-          zip -r ../VedadTeamApp-unsigned.ipa Payload
-          ls -lh ../VedadTeamApp-unsigned.ipa
+          ditto "$APP_PATH" "build/ipa/Payload/VedadTeamApp.app"
+
+          # اطمینان از نبودن _CodeSignature قدیمی
+          rm -rf "build/ipa/Payload/VedadTeamApp.app/_CodeSignature"
+
+          ditto -c -k --sequesterRsrc --keepParent "build/ipa/Payload" "build/VedadTeamApp-unsigned.ipa"
+          ls -lh build/VedadTeamApp-unsigned.ipa
 
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
