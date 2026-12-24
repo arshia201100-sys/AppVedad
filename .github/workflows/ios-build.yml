@@ -34,9 +34,12 @@ jobs:
           fi
           ls -la
 
-      - name: Patch Package.swift target name to avoid duplicate product collision
+      - name: Restore and patch Package.swift
         run: |
           set -euo pipefail
+          if [ -f "Package.swift.bak" ] && [ ! -f "Package.swift" ]; then
+            mv Package.swift.bak Package.swift
+          fi
           if [ -f "Package.swift" ]; then
             sed -i '' 's/"VedadTeamApp"/"VedadTeamAppPackage"/g' Package.swift
             sed -i '' '/README\.md/d' Package.swift
