@@ -10,9 +10,9 @@ struct PremiumBadge: View {
         HStack(spacing: VedadSpacing.xs) {
             Image(systemName: "star.fill")
             Text(L10n.premium)
+                .fontWeight(.bold)
         }
         .font(Font.Vedad.caption2)
-        .weight(.bold)
         .padding(.horizontal, VedadSpacing.sm)
         .padding(.vertical, VedadSpacing.xs)
         .background(Capsule().fill(Color.premiumGold.opacity(0.18)))
