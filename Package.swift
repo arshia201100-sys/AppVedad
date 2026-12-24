@@ -9,7 +9,8 @@ let package = Package(
     ],
     dependencies: [
         // Socket.IO client for real-time chat (compatible with Node.js Socket.io server)
-        .package(url: "https://github.com/socketio/socket.io-client-swift.git", from: "1.6.0"),
+        // به‌جای رنج قدیمی 1.6.0..<2.0.0 که خطا می‌دهد:
+.package(url: "https://github.com/socketio/socket.io-client-swift.git", from: "16.0.0"),
     ],
     targets: [
         .target(
