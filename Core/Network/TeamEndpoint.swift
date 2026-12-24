@@ -42,21 +42,21 @@ enum TeamEndpoint: Endpoint {
     }
 
     var body: Data? {
-        let encoder = JSONEncoder()
         switch self {
         case .createAnnouncement(_, let title, let message):
-            return try? encoder.encode(["title": title, "message": message])
+            return try? JSONSerialization.data(withJSONObject: ["title": title, "message": message])
         case .setRank(_, let userId, let title, let colorHex):
             var dict: [String: Any] = ["userId": userId, "title": title]
             if let colorHex { dict["colorHex"] = colorHex }
-            return try? encoder.encode(dict)
+            return try? JSONSerialization.data(withJSONObject: dict)
         case .ban(_, let userId), .unban(_, let userId):
-            return try? encoder.encode(["userId": userId])
+            return try? JSONSerialization.data(withJSONObject: ["userId": userId])
         case .premium(_, let userId, let isPremium):
-            return try? encoder.encode(["userId": userId, "isPremium": isPremium])
+            return try? JSONSerialization.data(withJSONObject: ["userId": userId, "isPremium": isPremium])
         case .makeAdmin(_, let userId), .removeAdmin(_, let userId):
-            return try? encoder.encode(["userId": userId])
-        default: return nil
+            return try? JSONSerialization.data(withJSONObject: ["userId": userId])
+        default:
+            return nil
         }
     }
 }
