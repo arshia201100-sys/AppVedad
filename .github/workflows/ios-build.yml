@@ -34,6 +34,12 @@ jobs:
           fi
           ls -la
 
+      - name: Ensure PackageSources exists for SPM manifest
+        run: |
+          set -euo pipefail
+          mkdir -p PackageSources
+          : > PackageSources/Empty.swift
+
       - name: Clean build outputs
         run: |
           set -euo pipefail
