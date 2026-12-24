@@ -21,7 +21,7 @@ struct AppStorageValue<T>: DynamicProperty {
 
     var wrappedValue: T {
         get { value }
-        set {
+        nonmutating set {
             value = newValue
             defaults.set(newValue, forKey: key)
         }
@@ -29,8 +29,11 @@ struct AppStorageValue<T>: DynamicProperty {
 
     var projectedValue: Binding<T> {
         Binding(
-            get: { wrappedValue },
-            set: { wrappedValue = $0 }
+            get: { value },
+            set: { newValue in
+                value = newValue
+                defaults.set(newValue, forKey: key)
+            }
         )
     }
 }
