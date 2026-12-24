@@ -34,6 +34,13 @@ jobs:
           fi
           ls -la
 
+      - name: Hide Package.swift to avoid Xcode target conflict
+        run: |
+          set -euo pipefail
+          if [ -f "Package.swift" ] && ls *.xcodeproj 1>/dev/null 2>&1; then
+            mv Package.swift Package.swift.bak
+          fi
+
       - name: Clean stale SPM/build caches
         run: |
           set -euo pipefail
