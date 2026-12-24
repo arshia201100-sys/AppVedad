@@ -458,16 +458,15 @@ final class AuthViewModel: ObservableObject {
         disconnectSocket()
         guard let url = URL(string: APIConfig.baseURL) else { return }
 
-        var options: [SocketIOClientOption] = [
+        var config: SocketIOClientConfiguration = [
             .log(false),
             .compress,
             .forceWebsockets(true),
         ]
         if let token = storage.token {
-            options.append(.extraHeaders(["Authorization": "Bearer \(token)"]))
+            config.insert(.extraHeaders(["Authorization": "Bearer \(token)"]))
         }
 
-        let config = SocketIOClientConfiguration(options)
         socketManager = SocketManager(socketURL: url, config: config)
         socket = socketManager?.defaultSocket
 
@@ -490,7 +489,8 @@ final class AuthViewModel: ObservableObject {
                 createdAt: Self.date(from: dict["createdAt"])
             )
             Task { @MainActor in
-                if !self?.messages.contains(where: { $0.id == id }) ?? true {
+                let exists = self?.messages.contains(where: { $0.id == id }) ?? false
+                if !exists {
                     self?.messages.append(msg)
                 }
             }
