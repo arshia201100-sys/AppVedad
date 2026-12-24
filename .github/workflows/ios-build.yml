@@ -34,20 +34,17 @@ jobs:
           fi
           ls -la
 
-      - name: Restore Package.swift and clean invalid excludes
+      - name: Temporarily hide Package.swift to avoid duplicate build targets
         run: |
           set -euo pipefail
-          if [ -f "Package.swift.bak" ] && [ ! -f "Package.swift" ]; then
-            mv Package.swift.bak Package.swift
-          fi
           if [ -f "Package.swift" ]; then
-            sed -i '' '/README\.md/d' Package.swift
+            mv Package.swift Package.swift.ci-hidden
           fi
 
-      - name: Clean stale SPM/build caches
+      - name: Clean build outputs
         run: |
           set -euo pipefail
-          rm -rf ~/Library/Caches/org.swift.swiftpm build/DerivedData build/ipa build/VedadTeamApp-unsigned.ipa
+          rm -rf build/DerivedData build/ipa build/VedadTeamApp-unsigned.ipa
 
       - name: Build for iOS Device (Release, unsigned)
         run: |
@@ -77,6 +74,14 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
             build
+
+      - name: Restore Package.swift
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -f "Package.swift.ci-hidden" ] && [ ! -f "Package.swift" ]; then
+            mv Package.swift.ci-hidden Package.swift
+          fi
 
       - name: Package unsigned IPA (Payload structure)
         run: |
