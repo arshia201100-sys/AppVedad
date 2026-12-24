@@ -34,14 +34,13 @@ jobs:
           fi
           ls -la
 
-      - name: Restore and patch Package.swift
+      - name: Restore Package.swift and clean invalid excludes
         run: |
           set -euo pipefail
           if [ -f "Package.swift.bak" ] && [ ! -f "Package.swift" ]; then
             mv Package.swift.bak Package.swift
           fi
           if [ -f "Package.swift" ]; then
-            sed -i '' 's/"VedadTeamApp"/"VedadTeamAppPackage"/g' Package.swift
             sed -i '' '/README\.md/d' Package.swift
           fi
 
@@ -68,6 +67,7 @@ jobs:
           xcodebuild \
             "${PROJECT_ARGS[@]}" \
             -scheme VedadTeamApp \
+            -destination 'generic/platform=iOS' \
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build/DerivedData \
