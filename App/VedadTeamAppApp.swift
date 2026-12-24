@@ -23,8 +23,6 @@ struct VedadTeamAppApp: App {
                 .preferredColorScheme(authViewModel.colorScheme)
                 .task {
                     authViewModel.restoreSession()
-                    // Push notifications: permission + device-token registration (scaffolded;
-                    // APNs delivery requires Apple Developer account — see NotificationManager.swift)
                     _ = await NotificationManager.shared.requestAuthorization()
                 }
         }
@@ -36,8 +34,15 @@ struct ContentView: View {
     @EnvironmentObject private var authViewModel: AuthViewModel
     @EnvironmentObject private var locale: LocaleViewModel
 
+    private var pathBinding: Binding<[AppRoute]> {
+        Binding(
+            get: { router.path },
+            set: { router.path = $0 }
+        )
+    }
+
     var body: some View {
-        NavigationStack(path: $router.path) {
+        NavigationStack(path: pathBinding) {
             initialView
                 .navigationDestination(for: AppRoute.self) { route in
                     destination(for: route)
@@ -49,23 +54,23 @@ struct ContentView: View {
     private var initialView: some View {
         switch authViewModel.screen {
         case .splash:
-            SplashView(viewModel: authViewModel)
+            SplashView()
         case .teamCodeLogin:
-            TeamCodeLoginView(viewModel: authViewModel)
+            TeamCodeLoginView()
         case .profileSetup:
-            ProfileSetupView(viewModel: authViewModel)
+            ProfileSetupView()
         case .requestSent:
-            RequestSentView(viewModel: authViewModel)
+            RequestSentView()
         case .lobby:
-            LobbyView(viewModel: authViewModel)
+            LobbyView()
         case .team:
-            TeamView(viewModel: authViewModel)
+            TeamView()
         case .chat:
-            AdminChatView(viewModel: authViewModel)
+            AdminChatView()
         case .userProfile:
-            UserProfileView(viewModel: authViewModel)
+            UserProfileView()
         case .settings:
-            SettingsView(viewModel: authViewModel, locale: locale)
+            SettingsView()
         }
     }
 
@@ -73,23 +78,23 @@ struct ContentView: View {
     private func destination(for route: AppRoute) -> some View {
         switch route {
         case .splash:
-            SplashView(viewModel: authViewModel)
+            SplashView()
         case .teamCodeLogin:
-            TeamCodeLoginView(viewModel: authViewModel)
+            TeamCodeLoginView()
         case .profileSetup:
-            ProfileSetupView(viewModel: authViewModel)
+            ProfileSetupView()
         case .requestSent:
-            RequestSentView(viewModel: authViewModel)
+            RequestSentView()
         case .lobby:
-            LobbyView(viewModel: authViewModel)
+            LobbyView()
         case .team:
-            TeamView(viewModel: authViewModel)
+            TeamView()
         case .chat:
-            AdminChatView(viewModel: authViewModel)
+            AdminChatView()
         case .userProfile:
-            UserProfileView(viewModel: authViewModel)
+            UserProfileView()
         case .settings:
-            SettingsView(viewModel: authViewModel, locale: locale)
+            SettingsView()
         }
     }
 }
