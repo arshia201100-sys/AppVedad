@@ -23,6 +23,11 @@ let package = Package(
                 "build",
                 "project.yml",
                 "README.md",
+                "VedadTeamApp.xcodeproj",
+                "Features",
+                "Core",
+                "App",
+                "Resources",
             ]
         ),
     ]
