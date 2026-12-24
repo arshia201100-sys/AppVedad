@@ -17,36 +17,29 @@ jobs:
 
       - name: Select latest Xcode & print version
         run: |
-          XCODE_APP=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1)
+          set -euo pipefail
+          XCODE_APP=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1 || true)
           if [ -n "$XCODE_APP" ]; then
             sudo xcode-select -switch "$XCODE_APP"
           fi
           xcodebuild -version
 
-      - name: Resolve project (XcodeGen fallback for SPM)
+      - name: Generate Xcode project with XcodeGen
         run: |
-          if [ -f "project.yml" ] && ! ls *.xcodeproj 1>/dev/null 2>&1; then
-            brew install xcodegen
-            xcodegen generate
+          set -euo pipefail
+          if [ ! -f "project.yml" ]; then
+            echo "❌ project.yml not found in repo root!"
+            exit 1
           fi
+          brew install xcodegen
+          xcodegen generate
+          ls -la VedadTeamApp.xcodeproj
 
       - name: Build for iOS Device (Release, unsigned)
         run: |
           set -euo pipefail
-          PROJECT_ARGS=()
-          if ls *.xcworkspace 1>/dev/null 2>&1; then
-            WS=$(ls *.xcworkspace | head -n 1)
-            PROJECT_ARGS=(-workspace "$WS")
-          elif ls *.xcodeproj 1>/dev/null 2>&1; then
-            PROJ=$(ls *.xcodeproj | head -n 1)
-            PROJECT_ARGS=(-project "$PROJ")
-          else
-            echo "❌ Neither .xcworkspace nor .xcodeproj found. Add an Xcode project or project.yml (XcodeGen)."
-            exit 1
-          fi
-
           xcodebuild \
-            "${PROJECT_ARGS[@]}" \
+            -project VedadTeamApp.xcodeproj \
             -scheme VedadTeamApp \
             -configuration Release \
             -sdk iphoneos \
@@ -75,8 +68,6 @@ jobs:
           rm -rf build/ipa build/VedadTeamApp-unsigned.ipa
           mkdir -p build/ipa/Payload
           ditto "$APP_PATH" "build/ipa/Payload/VedadTeamApp.app"
-
-          # اطمینان از نبودن _CodeSignature قدیمی
           rm -rf "build/ipa/Payload/VedadTeamApp.app/_CodeSignature"
 
           ditto -c -k --sequesterRsrc --keepParent "build/ipa/Payload" "build/VedadTeamApp-unsigned.ipa"
