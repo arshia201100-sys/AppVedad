@@ -30,7 +30,7 @@ struct LobbyView: View {
                     if let team = viewModel.currentTeam {
                         VStack(alignment: .leading, spacing: VedadSpacing.xs) {
                             HStack {
-                                Text(team.name).font(Font.Vedad.headline).weight(.bold)
+                                Text(team.name).font(Font.Vedad.headline).fontWeight(.bold)
                                 Spacer()
                                 Text("\(team.memberIds.count) \(L10n.membersCountLabel)").font(Font.Vedad.caption2).foregroundColor(.secondary)
                             }
@@ -68,11 +68,11 @@ struct LobbyLink: View {
                 .frame(width: 30)
 
             VStack(alignment: .leading, spacing: VedadSpacing.xs) {
-                Text(title).font(Font.Vedad.subheadline).weight(.semibold).foregroundColor(.primary)
+                Text(title).font(Font.Vedad.subheadline).fontWeight(.semibold).foregroundColor(.primary)
                 Text(subtitle).font(Font.Vedad.caption2).foregroundColor(.secondary)
             }
             Spacer()
-            Image(systemName: "chevron.right").font(Font.Vedad.caption2).foregroundColor(.tertiary)
+            Image(systemName: "chevron.right").font(Font.Vedad.caption2).foregroundStyle(.tertiary)
         }
         .padding(VedadSpacing.md)
         .background(Color.secondaryBackground)
