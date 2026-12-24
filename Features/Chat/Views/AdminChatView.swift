@@ -44,15 +44,18 @@ struct AdminChatView: View {
                         .disabled(!isAdmin)
 
                     Button {
-                        guard !newMessage.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-                        viewModel.sendMessage(newMessage)
+                        let text = newMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !text.isEmpty else { return }
                         newMessage = ""
+                        Task {
+                            await viewModel.sendMessage(text)
+                        }
                     } label: {
                         Image(systemName: "paperplane.fill")
                             .font(.title3)
                             .foregroundColor(isAdmin ? Color.brandPrimary : Color(.systemGray3))
                     }
-                    .disabled(!isAdmin || newMessage.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(!isAdmin || newMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 .padding(.horizontal, VedadSpacing.md)
                 .padding(.vertical, VedadSpacing.sm)
