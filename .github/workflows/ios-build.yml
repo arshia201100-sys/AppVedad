@@ -28,17 +28,12 @@ jobs:
       - name: Generate Xcode project with XcodeGen
         run: |
           set -euo pipefail
-          if [ -f "project.yml" ] && ! ls *.xcodeproj 1>/dev/null 2>&1; then
+          if [ -f "project.yml" ]; then
             brew install xcodegen
+            rm -rf VedadTeamApp.xcodeproj
             xcodegen generate
           fi
           ls -la
-
-      - name: Ensure PackageSources exists for SPM manifest
-        run: |
-          set -euo pipefail
-          mkdir -p PackageSources
-          : > PackageSources/Empty.swift
 
       - name: Clean build outputs
         run: |
@@ -67,7 +62,6 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build/DerivedData \
-            -skipPackagePluginValidation \
             ARCHS=arm64 \
             ONLY_ACTIVE_ARCH=NO \
             CODE_SIGN_IDENTITY="" \
