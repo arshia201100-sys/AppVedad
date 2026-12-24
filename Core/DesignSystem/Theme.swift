@@ -41,46 +41,46 @@ extension Color {
     }
 
     // Brand
-    static let brandPrimary    = Color(hex: "0088cc")
-    static let brandPrimaryDark = Color(hex: "0077b6")
-    static let brandAccent     = Color(hex: "2ca6e0")
+    static let brandPrimary        = Color(hex: "0088cc")
+    static let brandPrimaryDark    = Color(hex: "0077b6")
+    static let brandAccent         = Color(hex: "2ca6e0")
 
     // Surfaces
-    static let surface         = Color(.systemBackground).opacity(0.80)
-    static let elevatedSurface = Color(.systemBackground)
+    static let surface             = Color(.systemBackground).opacity(0.80)
+    static let elevatedSurface     = Color(.systemBackground)
     static let secondaryBackground = Color(.systemGray6)
-    static let separator       = Color(.systemGray4)
+    static let separator           = Color(.systemGray4)
 
     // Feedback
-    static let success         = Color(hex: "22c55e")
-    static let warning         = Color(hex: "f59e0b")
-    static let error           = Color(hex: "ef4444")
-    static let info            = Color(hex: "0088cc")
+    static let success             = Color(hex: "22c55e")
+    static let warning             = Color(hex: "f59e0b")
+    static let error               = Color(hex: "ef4444")
+    static let info                = Color(hex: "0088cc")
 
     // Premium
-    static let premiumGold     = Color(hex: "f59e0b")
+    static let premiumGold         = Color(hex: "f59e0b")
 
     // Ranks
-    static let rankRed         = Color(hex: "ef4444")
-    static let rankGreen       = Color(hex: "22c55e")
-    static let rankBlue        = Color(hex: "3b82f6")
+    static let rankRed             = Color(hex: "ef4444")
+    static let rankGreen           = Color(hex: "22c55e")
+    static let rankBlue            = Color(hex: "3b82f6")
 }
 
 // MARK: - Typography
 
 extension Font {
     enum Vedad {
-        static let largeTitle = Font.system(size: 34, weight: .bold, design: .rounded)
-        static let title1     = Font.system(size: 28, weight: .bold, design: .rounded)
-        static let title2     = Font.system(size: 22, weight: .bold, design: .rounded)
-        static let title3     = Font.system(size: 20, weight: .semibold, design: .rounded)
-        static let headline   = Font.system(size: 17, weight: .semibold, design: .rounded)
-        static let body       = Font.system(size: 17, weight: .regular, design: .rounded)
-        static let callout    = Font.system(size: 16, weight: .regular, design: .rounded)
-        static let subheadline= Font.system(size: 15, weight: .regular, design: .rounded)
-        static let footnote   = Font.system(size: 13, weight: .regular, design: .rounded)
-        static let caption1   = Font.system(size: 12, weight: .regular, design: .rounded)
-        static let caption2   = Font.system(size: 11, weight: .regular, design: .rounded)
+        static let largeTitle  = Font.system(size: 34, weight: .bold, design: .rounded)
+        static let title1      = Font.system(size: 28, weight: .bold, design: .rounded)
+        static let title2      = Font.system(size: 22, weight: .bold, design: .rounded)
+        static let title3      = Font.system(size: 20, weight: .semibold, design: .rounded)
+        static let headline    = Font.system(size: 17, weight: .semibold, design: .rounded)
+        static let body        = Font.system(size: 17, weight: .regular, design: .rounded)
+        static let callout     = Font.system(size: 16, weight: .regular, design: .rounded)
+        static let subheadline = Font.system(size: 15, weight: .regular, design: .rounded)
+        static let footnote    = Font.system(size: 13, weight: .regular, design: .rounded)
+        static let caption1    = Font.system(size: 12, weight: .regular, design: .rounded)
+        static let caption2    = Font.system(size: 11, weight: .regular, design: .rounded)
     }
 }
 
