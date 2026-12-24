@@ -21,8 +21,8 @@ enum AppRoute: Hashable {
 
 @MainActor
 final class AppRouter: ObservableObject {
-    @Published private(set) var path: [AppRoute] = []
-    @Published private(set) var presentedSheet: AppRoute?
+    @Published var path: [AppRoute] = []
+    @Published var presentedSheet: AppRoute?
 
     func push(_ route: AppRoute) {
         path.append(route)
