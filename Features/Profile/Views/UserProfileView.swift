@@ -37,14 +37,14 @@ struct UserProfileView: View {
                         .clipShape(Circle())
                     } else {
                         Circle().fill(Color.brandPrimary.opacity(0.2)).frame(width: 110, height: 110)
-                            .overlay(Text(String(user.displayName.prefix(1))).font(.title.weight(.bold)).foregroundColor(.brandPrimary))
+                            .overlay(Text(String(user.displayName.prefix(1))).font(.title.fontWeight(.bold)).foregroundColor(.brandPrimary))
                     }
                     Button(L10n.changeProfilePhoto) { /* image picker */ }
                         .font(Font.Vedad.caption2)
                         .foregroundColor(Color.brandPrimary)
 
                     VStack(spacing: VedadSpacing.xs) {
-                        Text(user.displayName).font(Font.Vedad.title2).weight(.bold)
+                        Text(user.displayName).font(Font.Vedad.title2).fontWeight(.bold)
                         Text("@\(user.username)").font(Font.Vedad.subheadline).foregroundColor(.secondary)
                         if user.isPremium { PremiumBadge() }
                         if let rank = user.rank {
@@ -93,7 +93,7 @@ struct UserProfileView: View {
                                 }
                             }
                         }
-                        .font(Font.Vedad.subheadline).weight(.semibold)
+                        .font(Font.Vedad.subheadline).fontWeight(.semibold)
                         .foregroundColor(Color.brandPrimary)
                     }
                     .padding(VedadSpacing.md)
