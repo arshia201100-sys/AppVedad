@@ -29,8 +29,14 @@ enum AppLanguage: String, CaseIterable, Identifiable, Codable {
 }
 
 struct L10n {
+    private static let languageKey = "selected_app_language"
+
     static var language: AppLanguage {
-        LocaleViewModel.shared.language
+        if let saved = UserDefaults.standard.string(forKey: languageKey),
+           let lang = AppLanguage(rawValue: saved) {
+            return lang
+        }
+        return Locale.current.language.languageCode?.identifier == "fa" ? .persian : .english
     }
 
     // MARK: - Common
