@@ -31,25 +31,29 @@ enum UserEndpoint: Endpoint {
     }
 
     var body: Data? {
-        let encoder = JSONEncoder()
         switch self {
         case .updateProfile(let displayName, let bio, let profileImageUrl):
             var dict: [String: Any] = [:]
             if let displayName { dict["displayName"] = displayName }
             if let bio { dict["bio"] = bio }
             if let profileImageUrl { dict["profileImageUrl"] = profileImageUrl }
-            return try? encoder.encode(dict)
+            return try? JSONSerialization.data(withJSONObject: dict)
         case .changePassword(let currentPassword, let newPassword):
-            return try? encoder.encode(["currentPassword": currentPassword, "newPassword": newPassword])
-        case .requestVerifiedTick: return nil
+            return try? JSONSerialization.data(withJSONObject: [
+                "currentPassword": currentPassword,
+                "newPassword": newPassword,
+            ])
+        case .requestVerifiedTick:
+            return nil
         case .updateSettings(let notifications, let profileColor, let darkMode, let language):
-            return try? encoder.encode([
+            return try? JSONSerialization.data(withJSONObject: [
                 "notifications": notifications,
                 "profileColor": profileColor,
                 "darkMode": darkMode,
                 "language": language,
             ])
-        default: return nil
+        default:
+            return nil
         }
     }
 }
