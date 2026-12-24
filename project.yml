@@ -1,0 +1,34 @@
+name: VedadTeamApp
+options:
+  bundleIdPrefix: com.vedadteam
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "15.0"
+
+packages:
+  LocalPackage:
+    path: .
+
+targets:
+  VedadTeamApp:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes:
+          - "**/*.plist"
+      - path: Core
+      - path: Features
+      - path: Shared
+    dependencies:
+      - package: LocalPackage
+        product: VedadTeamApp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.vedadteam.app
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: VedadTeamApp
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.9"
