@@ -17,7 +17,7 @@ struct GlassButton: View {
                 if let icon = icon { Image(systemName: icon) }
                 Text(title)
                     .font(Font.Vedad.subheadline)
-                    .weight(.semibold)
+                    .fontWeight(.semibold)
             }
             .frame(maxWidth: isPrimary ? .infinity : nil)
             .padding(.vertical, VedadSpacing.md)
