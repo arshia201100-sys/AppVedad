@@ -205,7 +205,7 @@ struct UserProfileView: View {
         .onAppear {
             syncFieldsFromUser()
         }
-        .onChange(of: viewModel.currentUser?.id) { _, _ in
+        .onChange(of: viewModel.currentUser?.id) { _ in
             syncFieldsFromUser()
         }
     }
