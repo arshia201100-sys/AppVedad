@@ -2,11 +2,6 @@
 //  AuthViewModel.swift
 //  VedadTeamApp
 //
-//  MVVM ViewModel for authentication, team management, and moderation.
-//  All heavy work goes through NetworkService (APIClient -> real VPS backend,
-//  MockAPIClient for previews). Socket.IO gives real-time admin chat.
-//  @MainActor ensures all UI updates happen on main thread.
-//
 
 import SwiftUI
 import SocketIO
@@ -37,6 +32,7 @@ final class AuthViewModel: ObservableObject {
     // MARK: - Loading & Error
     @Published var isLoading = false
     @Published var errorMessage: String?
+    @Published var connectionStatusText: String?
 
     // MARK: - Data
     @Published var currentUser: User?
@@ -53,8 +49,6 @@ final class AuthViewModel: ObservableObject {
     private var pendingIsOwnerInvite: Bool = false
 
     var colorScheme: ColorScheme? { isDarkMode ? .dark : .light }
-
-    /// True when a valid session token is stored.
     var isLoggedIn: Bool { storage.token != nil }
 
     init(networkService: NetworkService = APIClient(baseURL: APIConfig.baseURL),
@@ -72,6 +66,24 @@ final class AuthViewModel: ObservableObject {
         Task { @MainActor in
             activeSocket?.disconnect()
             _ = activeManager
+        }
+    }
+
+    // MARK: - Connection Diagnostics
+
+    func runConnectionCheck(code: String = "VEDAD-OWNER-2026") async {
+        guard let client = networkService as? APIClient else {
+            connectionStatusText = "NetworkService is not APIClient"
+            return
+        }
+        isLoading = true
+        defer { isLoading = false }
+
+        let diag = await client.diagnoseConnection(testCode: code)
+        if let err = diag.errorDescription {
+            connectionStatusText = "قطع | \(diag.baseURL) | \(err)"
+        } else {
+            connectionStatusText = "وصل | health:\(diag.healthStatus ?? -1) validate:\(diag.validateStatus ?? -1) | \(diag.rawBody)"
         }
     }
 
@@ -156,17 +168,9 @@ final class AuthViewModel: ObservableObject {
 
     // MARK: - Navigation
 
-    func navigateTo(_ route: AppRoute) {
-        router.push(route)
-    }
-
-    func pop() {
-        router.pop()
-    }
-
-    func popToRoot() {
-        router.popToRoot()
-    }
+    func navigateTo(_ route: AppRoute) { router.push(route) }
+    func pop() { router.pop() }
+    func popToRoot() { router.popToRoot() }
 
     // MARK: - Auth: Team Code
 
