@@ -25,6 +25,15 @@ targets:
     dependencies:
       - package: SocketIO
         product: SocketIO
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: VedadTeamApp
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.vedadteam.app
