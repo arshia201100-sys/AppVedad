@@ -53,58 +53,51 @@ actor APIClient: NetworkService {
         request.httpBody = endpoint.body
         request.timeoutInterval = 30
 
-        let data: Data
-        let response: URLResponse
-        do {
-            (data, response) = try await session.data(for: request)
-        } catch {
-            #if DEBUG
-            print("[APIClient] Transport error for \(url.absoluteString): \(error)")
-            #endif
-            throw error
-        }
-
+        let (data, response) = try await session.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw NetworkError.invalidResponse
         }
-
-        switch httpResponse.statusCode {
-        case 200...299:
-            do {
-                return try decoder.decode(T.self, from: data)
-            } catch {
-                #if DEBUG
-                let raw = String(data: data, encoding: .utf8) ?? "<non-utf8>"
-                print("[APIClient] Decode failed for \(url.absoluteString): \(error)\nRaw: \(raw)")
-                #endif
-                throw NetworkError.decodingError(error)
-            }
-        case 401:
-            throw NetworkError.unauthorized
-        case 403:
-            throw NetworkError.forbidden
-        case 404:
-            if let serverError = decodeServerError(from: data) {
-                #if DEBUG
-                print("[APIClient] 404 \(url.absoluteString): \(serverError.error ?? "-") - \(serverError.message ?? "-")")
-                #endif
-                throw NetworkError.serverError(serverError.message ?? serverError.error ?? "Not found")
-            }
-            throw NetworkError.notFound
-        case 500...599:
-            let msg = decodeServerError(from: data)?.message ?? L10n.errorServerError
-            throw NetworkError.serverError(msg)
-        default:
-            let msg = decodeServerError(from: data)?.message
-            if let msg, !msg.isEmpty {
-                throw NetworkError.serverError(msg)
-            }
-            throw NetworkError.statusCode(httpResponse.statusCode)
-        }
+        return try handleResponse(data: data, statusCode: httpResponse.statusCode, url: url)
     }
 
-    func upload<T: Decodable>(_ endpoint: Endpoint, fileData: Data, fileName: String, mimeType: String) async throws -> T {
-        throw NetworkError.unknown
+    func upload<T: Decodable>(
+        _ endpoint: Endpoint,
+        fileData: Data,
+        fileName: String,
+        mimeType: String
+    ) async throws -> T {
+        let normalizedPath = endpoint.path.hasPrefix("/") ? endpoint.path : "/\(endpoint.path)"
+        guard var components = URLComponents(string: baseURL + normalizedPath) else {
+            throw NetworkError.invalidURL
+        }
+        components.queryItems = endpoint.queryItems
+
+        guard let url = components.url else {
+            throw NetworkError.invalidURL
+        }
+
+        let boundary = "Boundary-\(UUID().uuidString)"
+        var request = URLRequest(url: url)
+        request.httpMethod = endpoint.method.rawValue
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        if let token = authToken {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        request.timeoutInterval = 45
+
+        var body = Data()
+        body.append("--\(boundary)\r\n".data(using: .utf8)!)
+        body.append("Content-Disposition: form-data; name=\"avatar\"; filename=\"\(fileName)\"\r\n".data(using: .utf8)!)
+        body.append("Content-Type: \(mimeType)\r\n\r\n".data(using: .utf8)!)
+        body.append(fileData)
+        body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
+        request.httpBody = body
+
+        let (data, response) = try await session.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw NetworkError.invalidResponse
+        }
+        return try handleResponse(data: data, statusCode: httpResponse.statusCode, url: url)
     }
 
     func diagnoseConnection(testCode: String = "VEDAD-OWNER-2026") async -> ConnectionDiagnostics {
@@ -162,6 +155,38 @@ actor APIClient: NetworkService {
                 rawBody: bodyPreview,
                 errorDescription: "Validate failed: \(error.localizedDescription)"
             )
+        }
+    }
+
+    private func handleResponse<T: Decodable>(data: Data, statusCode: Int, url: URL) throws -> T {
+        switch statusCode {
+        case 200...299:
+            do {
+                return try decoder.decode(T.self, from: data)
+            } catch {
+                #if DEBUG
+                let raw = String(data: data, encoding: .utf8) ?? "<non-utf8>"
+                print("[APIClient] Decode failed for \(url.absoluteString): \(error)\nRaw: \(raw)")
+                #endif
+                throw NetworkError.decodingError(error)
+            }
+        case 401:
+            throw NetworkError.unauthorized
+        case 403:
+            throw NetworkError.forbidden
+        case 404:
+            if let serverError = decodeServerError(from: data) {
+                throw NetworkError.serverError(serverError.message ?? serverError.error ?? "Not found")
+            }
+            throw NetworkError.notFound
+        case 500...599:
+            let msg = decodeServerError(from: data)?.message ?? L10n.errorServerError
+            throw NetworkError.serverError(msg)
+        default:
+            if let msg = decodeServerError(from: data)?.message, !msg.isEmpty {
+                throw NetworkError.serverError(msg)
+            }
+            throw NetworkError.statusCode(statusCode)
         }
     }
 
