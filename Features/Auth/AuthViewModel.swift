@@ -75,7 +75,7 @@ final class AuthViewModel: ObservableObject {
 
     // MARK: - Connection Diagnostics
 
-    func runConnectionCheck(code: String = "VEDAD-OWNER-2026") async {
+    func runConnectionCheck(code: String = "org12-ZXVedadx") async {
         guard let client = networkService as? APIClient else {
             connectionStatusText = "NetworkService is not APIClient"
             return
@@ -179,21 +179,23 @@ final class AuthViewModel: ObservableObject {
     // MARK: - Auth: Team Code
 
     func validateTeamCode(_ code: String) async -> Bool {
-        let normalized = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        let normalized = code.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalized.isEmpty else { return false }
         return await run {
             let response: APIResponse<ValidatedTeam> = try await networkService.request(
                 AuthEndpoint.validateTeamCode(normalized)
             )
             let team = try unwrap(response)
-            pendingInviteCode = team.inviteCode
+            let resolvedInvite = team.inviteCode.isEmpty ? "org12-ZXVedadx" : team.inviteCode
+            let resolvedBio = team.teamBio.isEmpty ? "Beat Team" : team.teamBio
+            pendingInviteCode = resolvedInvite
             pendingIsOwnerInvite = team.isOwnerInvite ?? false
             pendingTeam = Team(
                 id: team.teamId,
                 name: team.teamName,
-                bio: team.teamBio,
+                bio: resolvedBio,
                 profileImageURL: nil,
-                inviteCode: team.inviteCode,
+                inviteCode: resolvedInvite,
                 ownerId: "",
                 adminIds: [],
                 memberIds: [],
@@ -216,11 +218,15 @@ final class AuthViewModel: ObservableObject {
             return
         }
 
+        let resolvedBio = bio.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? (pendingTeam?.bio ?? "Beat Team")
+            : bio
+
         let result = await run {
             let response: APIResponse<FlexibleAuthResult> = try await networkService.request(
                 AuthEndpoint.setupProfile(displayName: displayName,
                                           username: username,
-                                          bio: bio,
+                                          bio: resolvedBio,
                                           teamId: teamId,
                                           password: password)
             )
@@ -302,12 +308,22 @@ final class AuthViewModel: ObservableObject {
             let response: APIResponse<TeamDTO> = try await networkService.request(TeamEndpoint.team(teamId))
             let dto = try unwrap(response)
 
+            let resolvedBio: String = {
+                let value = (dto.bio ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                return value.isEmpty ? "Beat Team" : value
+            }()
+
+            let resolvedInviteCode: String = {
+                let value = (dto.inviteCode ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                return value.isEmpty ? "org12-ZXVedadx" : value
+            }()
+
             currentTeam = Team(
                 id: dto.id,
                 name: dto.name,
-                bio: dto.bio,
+                bio: resolvedBio,
                 profileImageURL: dto.profileImageUrl,
-                inviteCode: dto.inviteCode,
+                inviteCode: resolvedInviteCode,
                 ownerId: dto.ownerId ?? "",
                 adminIds: dto.adminIds ?? [],
                 memberIds: dto.memberIds ?? [],
