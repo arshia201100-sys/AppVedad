@@ -72,7 +72,6 @@ struct ProfileSetupView: View {
                         .foregroundColor(.white.opacity(0.68))
                         .multilineTextAlignment(.center)
 
-                    // Avatar Picker for Registration (uploads right after token is received)
                     PhotosPicker(selection: $selectedAvatarItem, matching: .images, photoLibrary: .shared()) {
                         ZStack(alignment: .bottomTrailing) {
                             Group {
@@ -107,7 +106,7 @@ struct ProfileSetupView: View {
                             }
                         }
                     }
-                    .onChange(of: selectedAvatarItem) { _, newItem in
+                    .onChange(of: selectedAvatarItem) { newItem in
                         guard let newItem else { return }
                         Task {
                             guard let data = try? await newItem.loadTransferable(type: Data.self),
