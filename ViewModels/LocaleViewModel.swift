@@ -23,11 +23,12 @@ final class LocaleViewModel: ObservableObject {
            let lang = AppLanguage(rawValue: saved) {
             self.language = lang
         } else {
-            self.language = Locale.current.language.languageCode?.identifier == "fa" ? .persian : .english
+            let code = Locale.current.language.languageCode?.identifier
+            self.language = (code == "fa") ? .persian : .english
         }
     }
 
-    func setLanguage(_ language: AppLanguage) {
+    func switchLanguage(to language: AppLanguage) {
         self.language = language
     }
 }
