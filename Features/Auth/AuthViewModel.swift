@@ -392,6 +392,24 @@ final class AuthViewModel: ObservableObject {
         }
     }
 
+    func uploadAvatar(imageData: Data) async {
+        guard let client = networkService as? APIClient else { return }
+        _ = await run {
+            let endpoint = Endpoint(path: "/api/users/avatar", method: .post)
+            let response: APIResponse<AvatarUploadDTO> = try await client.upload(
+                endpoint,
+                fileData: imageData,
+                fileName: "avatar.jpg",
+                mimeType: "image/jpeg"
+            )
+            let dto = try unwrap(response)
+            currentUser = User(from: dto.user)
+            if let teamId = currentTeam?.id ?? currentUser?.teamId {
+                await fetchTeamData(teamId: teamId)
+            }
+        }
+    }
+
     func changePassword(currentPassword: String, newPassword: String) async {
         _ = await run {
             let _: APIResponse<EmptyDTO> = try await networkService.request(
@@ -560,6 +578,11 @@ private struct ValidatedTeam: Decodable {
 private struct AuthResult: Decodable {
     let user: UserDTO
     let token: String
+}
+
+private struct AvatarUploadDTO: Decodable {
+    let user: UserDTO
+    let profileImageUrl: String
 }
 
 private struct UserDTO: Decodable {
