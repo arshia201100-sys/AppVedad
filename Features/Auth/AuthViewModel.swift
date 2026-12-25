@@ -395,9 +395,8 @@ final class AuthViewModel: ObservableObject {
     func uploadAvatar(imageData: Data) async {
         guard let client = networkService as? APIClient else { return }
         _ = await run {
-            let endpoint = Endpoint(path: "/api/users/avatar", method: .post)
             let response: APIResponse<AvatarUploadDTO> = try await client.upload(
-                endpoint,
+                AvatarUploadEndpoint(),
                 fileData: imageData,
                 fileName: "avatar.jpg",
                 mimeType: "image/jpeg"
@@ -563,7 +562,15 @@ final class AuthViewModel: ObservableObject {
     }
 }
 
-// MARK: - DTOs
+// MARK: - Endpoints & DTOs
+
+private struct AvatarUploadEndpoint: Endpoint {
+    var path: String { "/api/users/avatar" }
+    var method: HTTPMethod { .post }
+    var headers: [String: String]? { nil }
+    var queryItems: [URLQueryItem]? { nil }
+    var body: Data? { nil }
+}
 
 private struct ValidatedTeam: Decodable {
     let teamId: String
