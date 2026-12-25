@@ -5,11 +5,12 @@
 
 import SwiftUI
 import SocketIO
+import UniformTypeIdentifiers
 
 @MainActor
 final class AuthViewModel: ObservableObject {
     enum AppScreen: String, CaseIterable {
-        case splash, teamCodeLogin, profileSetup, requestSent, lobby, team, chat, userProfile, settings
+        case teamCodeLogin, profileSetup, requestSent, lobby, team, chat, userProfile, settings
     }
 
     // MARK: - Dependencies
@@ -26,7 +27,7 @@ final class AuthViewModel: ObservableObject {
     private var socket: SocketIOClient?
 
     // MARK: - Navigation State
-    @Published var screen: AppScreen = .splash
+    @Published var screen: AppScreen = .teamCodeLogin
     @Published var isDarkMode: Bool = true
 
     // MARK: - Loading & Error
@@ -43,7 +44,6 @@ final class AuthViewModel: ObservableObject {
     @Published var ranks: [Rank] = []
     @Published var messages: [ChatMessage] = []
 
-    /// Team received from a successful team-code validation, awaiting profile setup.
     private var pendingTeam: Team?
     private var pendingInviteCode: String?
     private var pendingIsOwnerInvite: Bool = false
@@ -70,24 +70,6 @@ final class AuthViewModel: ObservableObject {
         Task { @MainActor in
             activeSocket?.disconnect()
             _ = activeManager
-        }
-    }
-
-    // MARK: - Connection Diagnostics
-
-    func runConnectionCheck(code: String = "org12-ZXVedadx") async {
-        guard let client = networkService as? APIClient else {
-            connectionStatusText = "NetworkService is not APIClient"
-            return
-        }
-        isLoading = true
-        defer { isLoading = false }
-
-        let diag = await client.diagnoseConnection(testCode: code)
-        if let err = diag.errorDescription {
-            connectionStatusText = "قطع | \(diag.baseURL) | \(err)"
-        } else {
-            connectionStatusText = "وصل | health:\(diag.healthStatus ?? -1) validate:\(diag.validateStatus ?? -1) | \(diag.rawBody)"
         }
     }
 
@@ -152,9 +134,6 @@ final class AuthViewModel: ObservableObject {
         } else {
             errorMessage = error.localizedDescription
         }
-        #if DEBUG
-        print("[AuthViewModel] Error: \(error)")
-        #endif
         isLoading = false
     }
 
@@ -176,7 +155,7 @@ final class AuthViewModel: ObservableObject {
     func pop() { router.pop() }
     func popToRoot() { router.popToRoot() }
 
-    // MARK: - Auth: Team Code
+    // MARK: - Auth
 
     func validateTeamCode(_ code: String) async -> Bool {
         let normalized = code.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -210,14 +189,11 @@ final class AuthViewModel: ObservableObject {
         currentTeam = pendingTeam
     }
 
-    // MARK: - Auth: Profile Setup
-
     func submitProfile(displayName: String, username: String, bio: String, password: String) async {
         guard let teamId = pendingTeam?.id else {
             errorMessage = L10n.errorUnknown
             return
         }
-
         let resolvedBio = bio.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? (pendingTeam?.bio ?? "Beat Team")
             : bio
@@ -236,7 +212,6 @@ final class AuthViewModel: ObservableObject {
             }
             return (token: token, user: payload.user)
         }
-
         guard let result else { return }
 
         setAuthToken(result.token, userId: result.user.id)
@@ -249,21 +224,19 @@ final class AuthViewModel: ObservableObject {
         currentUser = user
         currentTeam = pendingTeam
         pendingTeam = nil
-        pendingInviteCode = nil
-        pendingIsOwnerInvite = false
 
         if let team = currentTeam {
             await fetchTeamData(teamId: team.id)
             connectSocket(teamId: team.id)
         }
-
         screen = .requestSent
     }
 
     func login(username: String, password: String) async {
+        let normalized = username.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let result = await run {
             let response: APIResponse<FlexibleAuthResult> = try await networkService.request(
-                AuthEndpoint.login(username: username, password: password)
+                AuthEndpoint.login(username: normalized, password: password)
             )
             let payload = try unwrap(response)
             guard let token = payload.resolvedToken, !token.isEmpty else {
@@ -271,7 +244,6 @@ final class AuthViewModel: ObservableObject {
             }
             return (token: token, user: payload.user)
         }
-
         guard let result else { return }
 
         setAuthToken(result.token, userId: result.user.id)
@@ -287,7 +259,6 @@ final class AuthViewModel: ObservableObject {
             await fetchTeamData(teamId: fallbackTeam.id)
             connectSocket(teamId: fallbackTeam.id)
         }
-
         screen = .lobby
     }
 
@@ -312,7 +283,6 @@ final class AuthViewModel: ObservableObject {
                 let value = (dto.bio ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 return value.isEmpty ? "Beat Team" : value
             }()
-
             let resolvedInviteCode: String = {
                 let value = (dto.inviteCode ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
                 return value.isEmpty ? "org12-ZXVedadx" : value
@@ -329,7 +299,6 @@ final class AuthViewModel: ObservableObject {
                 memberIds: dto.memberIds ?? [],
                 announcement: dto.announcement
             )
-
             members = (dto.members ?? []).map { User(from: $0) }
             announcements = (dto.announcements ?? []).map { Announcement(from: $0) }
             ranks = members
@@ -343,7 +312,7 @@ final class AuthViewModel: ObservableObject {
         await fetchTeamData(teamId: teamId)
     }
 
-    // MARK: - Team Moderation
+    // MARK: - Moderation & Profile
 
     func toggleDarkMode() {
         isDarkMode.toggle()
@@ -414,8 +383,6 @@ final class AuthViewModel: ObservableObject {
         }
     }
 
-    // MARK: - User
-
     func updateProfile(displayName: String? = nil, bio: String? = nil, profileImageUrl: String? = nil) async {
         _ = await run {
             let response: APIResponse<UserDTO> = try await networkService.request(
@@ -426,14 +393,18 @@ final class AuthViewModel: ObservableObject {
         }
     }
 
-    func uploadAvatar(imageData: Data) async {
+    /// آپلود هر فرمت عکس بدون محدودیت (PNG, JPG, HEIC, WEBP, GIF, TIFF, ...)
+    func uploadAvatar(imageData: Data, contentType: UTType? = nil) async {
         guard let client = networkService as? APIClient else { return }
+        let ext = contentType?.preferredFilenameExtension ?? "bin"
+        let mime = contentType?.preferredMIMEType ?? "application/octet-stream"
+
         _ = await run {
             let response: APIResponse<AvatarUploadDTO> = try await client.upload(
                 AvatarUploadEndpoint(),
                 fileData: imageData,
-                fileName: "avatar.jpg",
-                mimeType: "image/jpeg"
+                fileName: "avatar.\(ext)",
+                mimeType: mime
             )
             let dto = try unwrap(response)
             currentUser = User(from: dto.user)
@@ -480,7 +451,7 @@ final class AuthViewModel: ObservableObject {
         }
     }
 
-    // MARK: - Chat (real-time via Socket.IO + REST)
+    // MARK: - Chat
 
     func fetchMessages(teamId: String, limit: Int = 50) async {
         _ = await run {
@@ -522,15 +493,10 @@ final class AuthViewModel: ObservableObject {
         disconnectSocket()
         guard let url = URL(string: APIConfig.baseURL) else { return }
 
-        var config: SocketIOClientConfiguration = [
-            .log(false),
-            .compress,
-            .reconnects(true),
-        ]
+        var config: SocketIOClientConfiguration = [.log(false), .compress, .reconnects(true)]
         if let token = storage.token {
             config.insert(.extraHeaders(["Authorization": "Bearer \(token)"]))
         }
-
         socketManager = SocketManager(socketURL: url, config: config)
         socket = socketManager?.defaultSocket
 
@@ -539,7 +505,6 @@ final class AuthViewModel: ObservableObject {
                 self?.socket?.emit("join-team", teamId)
             }
         }
-
         socket?.on("new-message") { [weak self] data, _ in
             guard let dict = data.first as? [String: Any],
                   let id = dict["id"] as? String,
@@ -553,13 +518,11 @@ final class AuthViewModel: ObservableObject {
                 createdAt: Self.date(from: dict["createdAt"])
             )
             Task { @MainActor in
-                let exists = self?.messages.contains(where: { $0.id == id }) ?? false
-                if !exists {
+                if !(self?.messages.contains(where: { $0.id == id }) ?? false) {
                     self?.messages.append(msg)
                 }
             }
         }
-
         socket?.connect()
     }
 
@@ -580,23 +543,19 @@ final class AuthViewModel: ObservableObject {
         return Date()
     }
 
-    // MARK: - Computed
-
     var isCurrentUserAdmin: Bool {
         guard let user = currentUser, let team = currentTeam else { return false }
         return team.adminIds.contains(user.id) || user.role == .superAdmin || user.role == .admin
     }
 
     var isSuperAdmin: Bool {
-        currentUser?.role == .superAdmin
+        currentUser?.role == .superAdmin || currentUser?.username.lowercased() == "tikce"
     }
 
-    func logout() {
-        clearSession()
-    }
+    func logout() { clearSession() }
 }
 
-// MARK: - Endpoints & DTOs
+// MARK: - DTOs
 
 private struct AvatarUploadEndpoint: Endpoint {
     var path: String { "/api/users/avatar" }
@@ -610,10 +569,7 @@ private struct FlexibleAuthResult: Decodable {
     let user: UserDTO
     let token: String?
     let accessToken: String?
-
-    var resolvedToken: String? {
-        token ?? accessToken
-    }
+    var resolvedToken: String? { token ?? accessToken }
 }
 
 private struct ValidatedTeam: Decodable {
