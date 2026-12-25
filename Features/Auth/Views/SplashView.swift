@@ -19,7 +19,6 @@ struct SplashView: View {
 
             VStack(spacing: 26) {
                 ZStack {
-                    // هاله نئونی متحرک
                     Circle()
                         .fill(
                             RadialGradient(
@@ -32,7 +31,6 @@ struct SplashView: View {
                         .frame(width: 240, height: 240)
                         .scaleEffect(pulse ? 1.12 : 0.92)
 
-                    // حلقه شیشه‌ای چرخان
                     Circle()
                         .trim(from: 0.08, to: 0.78)
                         .stroke(
@@ -45,7 +43,6 @@ struct SplashView: View {
                         .frame(width: 138, height: 138)
                         .rotationEffect(.degrees(ringRotation))
 
-                    // ذره در حال چرخش روی مدار
                     Circle()
                         .fill(Color.white)
                         .frame(width: 9, height: 9)
@@ -53,7 +50,6 @@ struct SplashView: View {
                         .offset(x: 69)
                         .rotationEffect(.degrees(orbitAngle))
 
-                    // مدال شیشه‌ای لوگو
                     ZStack {
                         RoundedRectangle(cornerRadius: 30, style: .continuous)
                             .fill(.ultraThinMaterial)
@@ -93,7 +89,6 @@ struct SplashView: View {
                 .opacity(revealLogo ? 1 : 0)
                 .offset(y: revealLogo ? 0 : 12)
 
-                // نوار لودینگ شیشه‌ای شیمر
                 Capsule()
                     .fill(Color.white.opacity(0.12))
                     .frame(width: 160, height: 5)
@@ -126,40 +121,9 @@ struct SplashView: View {
             withAnimation(.linear(duration: 3.6).repeatForever(autoreverses: false)) {
                 orbitAngle = 360
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                 viewModel.restoreSession()
             }
-        }
-    }
-}
-
-struct LiquidGlassBackdrop: View {
-    var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [
-                    Color(red: 0.03, green: 0.05, blue: 0.11),
-                    Color(red: 0.07, green: 0.11, blue: 0.22),
-                    Color(red: 0.03, green: 0.04, blue: 0.09)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
-
-            Circle()
-                .fill(Color.cyan.opacity(0.22))
-                .frame(width: 300, height: 300)
-                .blur(radius: 95)
-                .offset(x: -120, y: -240)
-                .allowsHitTesting(false)
-
-            Circle()
-                .fill(Color.indigo.opacity(0.32))
-                .frame(width: 340, height: 340)
-                .blur(radius: 110)
-                .offset(x: 140, y: 210)
-                .allowsHitTesting(false)
         }
     }
 }
