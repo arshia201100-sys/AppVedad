@@ -49,6 +49,8 @@ final class AuthViewModel: ObservableObject {
 
     /// Team received from a successful team-code validation, awaiting profile setup.
     private var pendingTeam: Team?
+    private var pendingInviteCode: String?
+    private var pendingIsOwnerInvite: Bool = false
 
     var colorScheme: ColorScheme? { isDarkMode ? .dark : .light }
 
@@ -75,7 +77,6 @@ final class AuthViewModel: ObservableObject {
 
     // MARK: - Session
 
-    /// Restore session from stored token (called on app launch).
     func restoreSession() {
         guard let token = storage.token else {
             screen = .teamCodeLogin
@@ -110,6 +111,9 @@ final class AuthViewModel: ObservableObject {
         disconnectSocket()
         currentUser = nil
         currentTeam = nil
+        pendingTeam = nil
+        pendingInviteCode = nil
+        pendingIsOwnerInvite = false
         members = []
         announcements = []
         ranks = []
@@ -121,17 +125,20 @@ final class AuthViewModel: ObservableObject {
 
     private func unwrap<T>(_ response: APIResponse<T>) throws -> T {
         guard response.success, let data = response.data else {
-            throw NetworkError.serverError(response.error ?? L10n.errorUnknown)
+            throw NetworkError.serverError(response.message ?? response.error ?? L10n.errorUnknown)
         }
         return data
     }
 
     private func handleError(_ error: Error) {
         if let netError = error as? NetworkError {
-            errorMessage = netError.errorDescription
+            errorMessage = netError.errorDescription ?? error.localizedDescription
         } else {
-            errorMessage = L10n.errorUnknown
+            errorMessage = error.localizedDescription
         }
+        #if DEBUG
+        print("[AuthViewModel] Error: \(error)")
+        #endif
         isLoading = false
     }
 
@@ -163,14 +170,16 @@ final class AuthViewModel: ObservableObject {
 
     // MARK: - Auth: Team Code
 
-    /// Validate team invite code against the backend.
     func validateTeamCode(_ code: String) async -> Bool {
-        guard !code.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
+        let normalized = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !normalized.isEmpty else { return false }
         return await run {
             let response: APIResponse<ValidatedTeam> = try await networkService.request(
-                AuthEndpoint.validateTeamCode(code.trimmingCharacters(in: .whitespaces).uppercased())
+                AuthEndpoint.validateTeamCode(normalized)
             )
             let team = try unwrap(response)
+            pendingInviteCode = team.inviteCode
+            pendingIsOwnerInvite = team.isOwnerInvite ?? false
             pendingTeam = Team(
                 id: team.teamId,
                 name: team.teamName,
@@ -220,6 +229,8 @@ final class AuthViewModel: ObservableObject {
         currentUser = user
         currentTeam = pendingTeam
         pendingTeam = nil
+        pendingInviteCode = nil
+        pendingIsOwnerInvite = false
 
         if let team = currentTeam {
             await fetchTeamData(teamId: team.id)
@@ -252,7 +263,6 @@ final class AuthViewModel: ObservableObject {
         screen = .lobby
     }
 
-    /// Returns true when the session is valid and currentUser was restored.
     @discardableResult
     private func fetchMe() async -> Bool {
         return await run {
@@ -276,7 +286,7 @@ final class AuthViewModel: ObservableObject {
                 bio: dto.bio,
                 profileImageURL: dto.profileImageUrl,
                 inviteCode: dto.inviteCode,
-                ownerId: dto.ownerId,
+                ownerId: dto.ownerId ?? "",
                 adminIds: dto.adminIds,
                 memberIds: dto.memberIds,
                 announcement: dto.announcement
@@ -445,7 +455,6 @@ final class AuthViewModel: ObservableObject {
         }
     }
 
-    /// Delete an announcement (admin / super-admin only).
     func deleteAnnouncement(_ id: String) async {
         guard currentTeam?.id != nil else { return }
         _ = await run {
@@ -461,7 +470,7 @@ final class AuthViewModel: ObservableObject {
         var config: SocketIOClientConfiguration = [
             .log(false),
             .compress,
-            .forceWebsockets(true),
+            .reconnects(true),
         ]
         if let token = storage.token {
             config.insert(.extraHeaders(["Authorization": "Bearer \(token)"]))
@@ -539,6 +548,8 @@ private struct ValidatedTeam: Decodable {
     let teamName: String
     let teamBio: String
     let inviteCode: String
+    let isOwnerInvite: Bool?
+    let assignedRole: String?
     let memberCount: Int
 }
 
@@ -587,7 +598,7 @@ private struct TeamDTO: Decodable {
     let bio: String
     let profileImageUrl: String?
     let inviteCode: String
-    let ownerId: String
+    let ownerId: String?
     let adminIds: [String]
     let memberIds: [String]
     let announcement: String?
