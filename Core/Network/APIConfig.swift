@@ -9,7 +9,8 @@
 import Foundation
 
 enum APIConfig {
-    /// URL پایه بک‌اند روی VPS. قبل از بیلد، آدرس واقعی VPS را در اینجا قرار دهید.
-    /// نکته: بک‌اند روی HTTP (نه HTTPS) پورت ۵۰۰۰ اجرا می‌شود.
+    /// URL پایه بک‌اند روی VPS.
+    /// نکته: بک‌اند روی HTTP (نه HTTPS) پورت ۵۰۰۰ اجرا می‌شود؛
+    /// در Info.plist حتماً NSAppTransportSecurity -> NSAllowsArbitraryLoads = YES باشد.
     static var baseURL: String = "http://65.109.195.140:5000"
 }
