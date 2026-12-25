@@ -7,110 +7,227 @@ import SwiftUI
 
 struct UserProfileView: View {
     @EnvironmentObject var viewModel: AuthViewModel
-    @State private var currentPassword: String = ""
-    @State private var newPassword: String = ""
+
+    @State private var displayName: String = ""
+    @State private var bio: String = ""
+    @State private var isSaving = false
+    @State private var statusMessage: String?
 
     var body: some View {
-        Group {
-            if let user = viewModel.currentUser {
-                profileContent(user: user)
-            } else {
-                ProgressView()
-            }
-        }
-        .navigationTitle(L10n.myProfile)
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    @ViewBuilder
-    private func profileContent(user: User) -> some View {
         ZStack {
-            Color.elevatedSurface.ignoresSafeArea()
+            LinearGradient(
+                colors: [
+                    Color(red: 0.04, green: 0.07, blue: 0.12),
+                    Color(red: 0.08, green: 0.12, blue: 0.21),
+                    Color(red: 0.04, green: 0.06, blue: 0.10)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .ignoresSafeArea()
 
-            ScrollView {
-                VStack(spacing: VedadSpacing.lg) {
-                    if let urlString = user.profileImageURL, let url = URL(string: urlString) {
-                        AsyncImage(url: url) { image in image.resizable() } placeholder: {
-                            Color.secondaryBackground
-                        }
-                        .frame(width: 110, height: 110)
-                        .clipShape(Circle())
-                    } else {
-                        Circle().fill(Color.brandPrimary.opacity(0.2)).frame(width: 110, height: 110)
-                            .overlay(
-                                Text(String(user.displayName.prefix(1)))
-                                    .font(.title.weight(.bold))
-                                    .foregroundColor(.brandPrimary)
-                            )
-                    }
-                    Button(L10n.changeProfilePhoto) { /* image picker */ }
-                        .font(Font.Vedad.caption2)
-                        .foregroundColor(Color.brandPrimary)
+            Circle()
+                .fill(Color.cyan.opacity(0.18))
+                .frame(width: 260, height: 260)
+                .blur(radius: 85)
+                .offset(x: -120, y: -220)
+                .allowsHitTesting(false)
 
-                    VStack(spacing: VedadSpacing.xs) {
-                        Text(user.displayName).font(Font.Vedad.title2).fontWeight(.bold)
-                        Text("@\(user.username)").font(Font.Vedad.subheadline).foregroundColor(.secondary)
-                        if user.isPremium { PremiumBadge() }
-                        if let rank = user.rank {
-                            RankBadge(rank: rank, colorHex: user.rankColorHex)
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: VedadSpacing.xs) {
-                        Text(L10n.bioLabel).font(Font.Vedad.headline)
-                        Text(user.bio.isEmpty ? L10n.noBio : user.bio)
-                            .font(Font.Vedad.body)
-                            .foregroundColor(user.bio.isEmpty ? .secondary : .primary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(VedadSpacing.md)
-                    .background(Color.secondaryBackground)
-                    .cornerRadius(VedadRadius.md)
-
-                    SectionHeader(title: L10n.membersList)
-                    if viewModel.members.isEmpty {
-                        EmptyState(icon: "person.2.slash", title: languageEmptyState, subtitle: "")
-                    } else {
-                        ForEach(viewModel.members) { member in
-                            MemberRow(member: member)
-                        }
-                    }
-
-                    VStack(alignment: .leading, spacing: VedadSpacing.sm) {
-                        Text(L10n.setPassword).font(Font.Vedad.headline)
-                        if let user = viewModel.currentUser, user.isVerified {
-                            HStack {
-                                Image(systemName: "checkmark.seal.fill").foregroundColor(Color.brandPrimary)
-                                Text(L10n.verifiedTickActive).font(Font.Vedad.caption2).foregroundColor(.secondary)
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 18) {
+                    // Top bar
+                    HStack {
+                        Button {
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                                viewModel.screen = .lobby
                             }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "chevron.left")
+                                Text("Lobby")
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(.ultraThinMaterial)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .stroke(Color.white.opacity(0.2), lineWidth: 1)
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
                         }
-                        SecureField(L10n.currentPasswordPlaceholder, text: $currentPassword)
-                            .textFieldStyle(.roundedBorder)
-                        SecureField(L10n.newPasswordPlaceholder, text: $newPassword)
-                            .textFieldStyle(.roundedBorder)
-                        Button(L10n.savePassword) {
-                            Task {
-                                await viewModel.changePassword(currentPassword: currentPassword, newPassword: newPassword)
-                                if viewModel.errorMessage == nil {
-                                    currentPassword = ""
-                                    newPassword = ""
+
+                        Spacer()
+
+                        Text("Profile")
+                            .font(.headline.bold())
+                            .foregroundColor(.white)
+
+                        Spacer()
+
+                        Button {
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                                viewModel.screen = .settings
+                            }
+                        } label: {
+                            Image(systemName: "gearshape.fill")
+                                .foregroundColor(.cyan)
+                                .padding(9)
+                                .background(.ultraThinMaterial)
+                                .overlay(
+                                    Circle().stroke(Color.white.opacity(0.2), lineWidth: 1)
+                                )
+                                .clipShape(Circle())
+                        }
+                    }
+
+                    // Telegram-style Avatar Picker Card
+                    VStack(spacing: 12) {
+                        TelegramAvatarPickerView()
+                            .environmentObject(viewModel)
+
+                        if let user = viewModel.currentUser {
+                            HStack(spacing: 8) {
+                                RoleBadge(text: user.role.rawValue.uppercased(), tint: .cyan)
+                                if user.isVerified {
+                                    RoleBadge(text: "VERIFIED", tint: .blue)
+                                }
+                                if user.isPremium {
+                                    RoleBadge(text: "PREMIUM", tint: .yellow)
                                 }
                             }
                         }
-                        .font(Font.Vedad.subheadline).fontWeight(.semibold)
-                        .foregroundColor(Color.brandPrimary)
                     }
-                    .padding(VedadSpacing.md)
-                    .background(Color.secondaryBackground)
-                    .cornerRadius(VedadRadius.md)
+                    .frame(maxWidth: .infinity)
+                    .padding(20)
+                    .background(.ultraThinMaterial)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 22)
+                            .stroke(Color.white.opacity(0.18), lineWidth: 1)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 22))
+
+                    // Editable Profile Fields
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("Edit Info")
+                            .font(.subheadline.bold())
+                            .foregroundColor(.white.opacity(0.85))
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Display Name")
+                                .font(.caption.monospaced())
+                                .foregroundColor(.white.opacity(0.6))
+                            TextField("Display name", text: $displayName)
+                                .padding(13)
+                                .background(Color.black.opacity(0.35))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .stroke(Color.white.opacity(0.15), lineWidth: 1)
+                                )
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                                .foregroundColor(.white)
+                        }
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Bio")
+                                .font(.caption.monospaced())
+                                .foregroundColor(.white.opacity(0.6))
+                            TextField("Write a short bio...", text: $bio, axis: .vertical)
+                                .lineLimit(2...4)
+                                .padding(13)
+                                .background(Color.black.opacity(0.35))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12)
+                                        .stroke(Color.white.opacity(0.15), lineWidth: 1)
+                                )
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                                .foregroundColor(.white)
+                        }
+
+                        if let statusMessage {
+                            Text(statusMessage)
+                                .font(.caption.monospaced())
+                                .foregroundColor(.green.opacity(0.95))
+                        }
+
+                        if let error = viewModel.errorMessage {
+                            Text(error)
+                                .font(.caption.monospaced())
+                                .foregroundColor(.red.opacity(0.95))
+                        }
+
+                        Button {
+                            let trimmedName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+                            let trimmedBio = bio.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !trimmedName.isEmpty else { return }
+
+                            isSaving = true
+                            statusMessage = nil
+                            Task {
+                                await viewModel.updateProfile(displayName: trimmedName, bio: trimmedBio)
+                                isSaving = false
+                                if viewModel.errorMessage == nil {
+                                    statusMessage = "Saved"
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                if isSaving {
+                                    ProgressView().tint(.black)
+                                } else {
+                                    Image(systemName: "checkmark.circle.fill")
+                                }
+                                Text(isSaving ? "Saving..." : "Save Changes")
+                                    .font(.headline.bold())
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(Color.cyan.opacity(0.9))
+                            .foregroundColor(.black)
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
+                        }
+                        .disabled(isSaving || displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    .padding(18)
+                    .background(.ultraThinMaterial)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 22)
+                            .stroke(Color.white.opacity(0.18), lineWidth: 1)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 22))
                 }
-                .padding(.horizontal, VedadSpacing.md)
-                .padding(.vertical)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 20)
             }
+        }
+        .preferredColorScheme(.dark)
+        .onAppear {
+            syncFieldsFromUser()
+        }
+        .onChange(of: viewModel.currentUser?.id) { _, _ in
+            syncFieldsFromUser()
         }
     }
 
-    private var languageEmptyState: String {
-        LocaleViewModel.shared.language == .persian ? "اعضایی نیست" : "No members"
+    private func syncFieldsFromUser() {
+        displayName = viewModel.currentUser?.displayName ?? ""
+        bio = viewModel.currentUser?.bio ?? ""
+    }
+}
+
+private struct RoleBadge: View {
+    let text: String
+    let tint: Color
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 10, weight: .bold, design: .monospaced))
+            .foregroundColor(tint)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .background(tint.opacity(0.14))
+            .overlay(Capsule().stroke(tint.opacity(0.35), lineWidth: 1))
+            .clipShape(Capsule())
     }
 }
