@@ -9,9 +9,18 @@ actor APIClient: NetworkService {
     private let session: URLSession
     private let baseURL: String
     private let decoder: JSONDecoder
+
     /// nonisolated(unsafe) so AuthViewModel (@MainActor) can set the token before requests;
     /// reads happen only inside this actor's `request` method.
     nonisolated(unsafe) var authToken: String?
+
+    struct ConnectionDiagnostics: Sendable {
+        let baseURL: String
+        let healthStatus: Int?
+        let validateStatus: Int?
+        let rawBody: String
+        let errorDescription: String?
+    }
 
     init(baseURL: String, session: URLSession = .shared) {
         let trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -96,6 +105,64 @@ actor APIClient: NetworkService {
 
     func upload<T: Decodable>(_ endpoint: Endpoint, fileData: Data, fileName: String, mimeType: String) async throws -> T {
         throw NetworkError.unknown
+    }
+
+    func diagnoseConnection(testCode: String = "VEDAD-OWNER-2026") async -> ConnectionDiagnostics {
+        var healthCode: Int?
+        var bodyPreview = ""
+
+        if let healthURL = URL(string: "\(baseURL)/health") {
+            do {
+                let (data, resp) = try await session.data(from: healthURL)
+                healthCode = (resp as? HTTPURLResponse)?.statusCode
+                bodyPreview = String(data: data, encoding: .utf8) ?? ""
+            } catch {
+                return ConnectionDiagnostics(
+                    baseURL: baseURL,
+                    healthStatus: nil,
+                    validateStatus: nil,
+                    rawBody: "",
+                    errorDescription: "Health failed: \(error.localizedDescription)"
+                )
+            }
+        }
+
+        guard let validateURL = URL(string: "\(baseURL)/api/auth/team-code/validate") else {
+            return ConnectionDiagnostics(
+                baseURL: baseURL,
+                healthStatus: healthCode,
+                validateStatus: nil,
+                rawBody: bodyPreview,
+                errorDescription: "Invalid validate URL"
+            )
+        }
+
+        var req = URLRequest(url: validateURL)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.timeoutInterval = 15
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["code": testCode])
+
+        do {
+            let (data, resp) = try await session.data(for: req)
+            let validateCode = (resp as? HTTPURLResponse)?.statusCode
+            let text = String(data: data, encoding: .utf8) ?? "<non-utf8>"
+            return ConnectionDiagnostics(
+                baseURL: baseURL,
+                healthStatus: healthCode,
+                validateStatus: validateCode,
+                rawBody: String(text.prefix(400)),
+                errorDescription: nil
+            )
+        } catch {
+            return ConnectionDiagnostics(
+                baseURL: baseURL,
+                healthStatus: healthCode,
+                validateStatus: nil,
+                rawBody: bodyPreview,
+                errorDescription: "Validate failed: \(error.localizedDescription)"
+            )
+        }
     }
 
     private struct ServerErrorPayload: Decodable {
