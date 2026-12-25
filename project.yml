@@ -21,6 +21,7 @@ targets:
       - path: Core
       - path: Features
       - path: Shared
+      - path: ViewModels
     dependencies:
       - package: SocketIO
         product: SocketIO
