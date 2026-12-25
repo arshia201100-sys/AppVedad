@@ -27,7 +27,7 @@ final class AuthViewModel: ObservableObject {
 
     // MARK: - Navigation State
     @Published var screen: AppScreen = .splash
-    @Published var isDarkMode: Bool = false
+    @Published var isDarkMode: Bool = true
 
     // MARK: - Loading & Error
     @Published var isLoading = false
@@ -57,7 +57,11 @@ final class AuthViewModel: ObservableObject {
         self.networkService = networkService
         self.router = router ?? AppRouter()
         self.locale = locale ?? LocaleViewModel.shared
-        self._isDarkMode = Published(initialValue: defaults.bool(forKey: darkModeKey))
+        if defaults.object(forKey: darkModeKey) == nil {
+            self._isDarkMode = Published(initialValue: true)
+        } else {
+            self._isDarkMode = Published(initialValue: defaults.bool(forKey: darkModeKey))
+        }
     }
 
     deinit {
@@ -99,7 +103,7 @@ final class AuthViewModel: ObservableObject {
         }
         Task {
             let meOk = await fetchMe()
-            if meOk, let teamId = currentUser?.teamId {
+            if meOk, let teamId = currentUser?.teamId, !teamId.isEmpty {
                 await fetchTeamData(teamId: teamId)
                 screen = .lobby
                 connectSocket(teamId: teamId)
@@ -213,14 +217,18 @@ final class AuthViewModel: ObservableObject {
         }
 
         let result = await run {
-            let response: APIResponse<AuthResult> = try await networkService.request(
+            let response: APIResponse<FlexibleAuthResult> = try await networkService.request(
                 AuthEndpoint.setupProfile(displayName: displayName,
                                           username: username,
                                           bio: bio,
                                           teamId: teamId,
                                           password: password)
             )
-            return try unwrap(response)
+            let payload = try unwrap(response)
+            guard let token = payload.resolvedToken, !token.isEmpty else {
+                throw NetworkError.serverError("توکن ثبت‌نام از سرور دریافت نشد")
+            }
+            return (token: token, user: payload.user)
         }
 
         guard let result else { return }
@@ -229,7 +237,9 @@ final class AuthViewModel: ObservableObject {
         storage.username = result.user.username
 
         var user = User(from: result.user)
-        user.teamId = teamId
+        if user.teamId == nil || user.teamId?.isEmpty == true {
+            user.teamId = teamId
+        }
         currentUser = user
         currentTeam = pendingTeam
         pendingTeam = nil
@@ -246,10 +256,14 @@ final class AuthViewModel: ObservableObject {
 
     func login(username: String, password: String) async {
         let result = await run {
-            let response: APIResponse<AuthResult> = try await networkService.request(
+            let response: APIResponse<FlexibleAuthResult> = try await networkService.request(
                 AuthEndpoint.login(username: username, password: password)
             )
-            return try unwrap(response)
+            let payload = try unwrap(response)
+            guard let token = payload.resolvedToken, !token.isEmpty else {
+                throw NetworkError.serverError("توکن ورود از سرور دریافت نشد")
+            }
+            return (token: token, user: payload.user)
         }
 
         guard let result else { return }
@@ -259,9 +273,13 @@ final class AuthViewModel: ObservableObject {
 
         let user = User(from: result.user)
         currentUser = user
-        if let teamId = user.teamId {
+
+        if let teamId = user.teamId, !teamId.isEmpty {
             await fetchTeamData(teamId: teamId)
             connectSocket(teamId: teamId)
+        } else if let fallbackTeam = currentTeam {
+            await fetchTeamData(teamId: fallbackTeam.id)
+            connectSocket(teamId: fallbackTeam.id)
         }
 
         screen = .lobby
@@ -291,13 +309,13 @@ final class AuthViewModel: ObservableObject {
                 profileImageURL: dto.profileImageUrl,
                 inviteCode: dto.inviteCode,
                 ownerId: dto.ownerId ?? "",
-                adminIds: dto.adminIds,
-                memberIds: dto.memberIds,
+                adminIds: dto.adminIds ?? [],
+                memberIds: dto.memberIds ?? [],
                 announcement: dto.announcement
             )
 
-            members = dto.members.map { User(from: $0) }
-            announcements = dto.announcements.map { Announcement(from: $0) }
+            members = (dto.members ?? []).map { User(from: $0) }
+            announcements = (dto.announcements ?? []).map { Announcement(from: $0) }
             ranks = members
                 .filter { $0.rank != nil }
                 .map { Rank(id: $0.id, title: $0.rank!, colorHex: $0.rankColorHex ?? "#9AA0A6", assignedTo: $0.id) }
@@ -305,7 +323,7 @@ final class AuthViewModel: ObservableObject {
     }
 
     func refreshTeamData() async {
-        guard let teamId = currentTeam?.id else { return }
+        guard let teamId = currentTeam?.id ?? currentUser?.teamId, !teamId.isEmpty else { return }
         await fetchTeamData(teamId: teamId)
     }
 
@@ -403,7 +421,7 @@ final class AuthViewModel: ObservableObject {
             )
             let dto = try unwrap(response)
             currentUser = User(from: dto.user)
-            if let teamId = currentTeam?.id ?? currentUser?.teamId {
+            if let teamId = currentTeam?.id ?? currentUser?.teamId, !teamId.isEmpty {
                 await fetchTeamData(teamId: teamId)
             }
         }
@@ -572,6 +590,16 @@ private struct AvatarUploadEndpoint: Endpoint {
     var body: Data? { nil }
 }
 
+private struct FlexibleAuthResult: Decodable {
+    let user: UserDTO
+    let token: String?
+    let accessToken: String?
+
+    var resolvedToken: String? {
+        token ?? accessToken
+    }
+}
+
 private struct ValidatedTeam: Decodable {
     let teamId: String
     let teamName: String
@@ -579,33 +607,28 @@ private struct ValidatedTeam: Decodable {
     let inviteCode: String
     let isOwnerInvite: Bool?
     let assignedRole: String?
-    let memberCount: Int
-}
-
-private struct AuthResult: Decodable {
-    let user: UserDTO
-    let token: String
+    let memberCount: Int?
 }
 
 private struct AvatarUploadDTO: Decodable {
     let user: UserDTO
-    let profileImageUrl: String
+    let profileImageUrl: String?
 }
 
 private struct UserDTO: Decodable {
     let id: String
     let username: String
     let displayName: String
-    let bio: String
+    let bio: String?
     let profileImageUrl: String?
     var teamId: String?
     let rank: String?
     let rankColorHex: String?
-    let role: String
-    let isBanned: Bool
-    let isPremium: Bool
-    let isVerified: Bool
-    let createdAt: Date
+    let role: String?
+    let isBanned: Bool?
+    let isPremium: Bool?
+    let isVerified: Bool?
+    let createdAt: Date?
 }
 
 extension User {
@@ -613,31 +636,31 @@ extension User {
         self.id = dto.id
         self.username = dto.username
         self.displayName = dto.displayName
-        self.bio = dto.bio
+        self.bio = dto.bio ?? ""
         self.profileImageURL = dto.profileImageUrl
         self.teamId = dto.teamId
         self.rank = dto.rank
         self.rankColorHex = dto.rankColorHex
-        self.role = UserRole(rawValue: dto.role.lowercased()) ?? .member
-        self.isBanned = dto.isBanned
-        self.isPremium = dto.isPremium
-        self.isVerified = dto.isVerified
-        self.createdAt = dto.createdAt
+        self.role = UserRole(rawValue: (dto.role ?? "member").lowercased()) ?? .member
+        self.isBanned = dto.isBanned ?? false
+        self.isPremium = dto.isPremium ?? false
+        self.isVerified = dto.isVerified ?? false
+        self.createdAt = dto.createdAt ?? Date()
     }
 }
 
 private struct TeamDTO: Decodable {
     let id: String
     let name: String
-    let bio: String
+    let bio: String?
     let profileImageUrl: String?
-    let inviteCode: String
+    let inviteCode: String?
     let ownerId: String?
-    let adminIds: [String]
-    let memberIds: [String]
+    let adminIds: [String]?
+    let memberIds: [String]?
     let announcement: String?
-    let members: [UserDTO]
-    let announcements: [AnnouncementDTO]
+    let members: [UserDTO]?
+    let announcements: [AnnouncementDTO]?
 }
 
 private struct AnnouncementDTO: Decodable {
@@ -646,7 +669,7 @@ private struct AnnouncementDTO: Decodable {
     let title: String
     let message: String
     let postedBy: String
-    let createdAt: Date
+    let createdAt: Date?
 }
 
 extension Announcement {
@@ -656,7 +679,7 @@ extension Announcement {
         self.title = dto.title
         self.message = dto.message
         self.postedBy = dto.postedBy
-        self.createdAt = dto.createdAt
+        self.createdAt = dto.createdAt ?? Date()
     }
 }
 
@@ -669,7 +692,7 @@ private struct RankUpdateDTO: Decodable {
 
 private struct MessagesDTO: Decodable {
     let messages: [ChatMessageDTO]
-    let count: Int
+    let count: Int?
 }
 
 private struct ChatMessageDTO: Decodable {
@@ -678,7 +701,7 @@ private struct ChatMessageDTO: Decodable {
     let senderId: String
     let senderName: String
     let text: String
-    let createdAt: Date
+    let createdAt: Date?
 }
 
 extension ChatMessage {
@@ -688,20 +711,20 @@ extension ChatMessage {
         self.senderId = dto.senderId
         self.senderName = dto.senderName
         self.text = dto.text
-        self.createdAt = dto.createdAt
+        self.createdAt = dto.createdAt ?? Date()
     }
 }
 
 private struct VerifiedTickDTO: Decodable {
     let verified: Bool
-    let message: String
+    let message: String?
 }
 
 private struct SettingsDTO: Decodable {
-    let notifications: Bool
-    let profileColor: String
-    let darkMode: Bool
-    let language: String
+    let notifications: Bool?
+    let profileColor: String?
+    let darkMode: Bool?
+    let language: String?
 }
 
 private struct EmptyDTO: Decodable {}
