@@ -31,6 +31,16 @@ struct LobbyView: View {
                             }
                         }
                         Spacer()
+
+                        Button {
+                            viewModel.screen = .userProfile
+                        } label: {
+                            Image(systemName: "person.crop.circle.fill")
+                                .foregroundColor(.white)
+                                .padding(11)
+                                .liquidGlass(cornerRadius: 14, kind: .interactive, tint: .cyan)
+                        }
+
                         Button {
                             viewModel.screen = .settings
                         } label: {
@@ -46,15 +56,40 @@ struct LobbyView: View {
                     GlassRow(icon: "crown.fill", tint: .yellow, title: "Owner", subtitle: "@tikce")
                     GlassRow(icon: "tree.fill", tint: .green, title: "Team Bio", subtitle: viewModel.currentTeam?.bio ?? "Beat Team")
 
-                    Button {
-                        Task {
-                            if let teamId = viewModel.currentTeam?.id ?? viewModel.currentUser?.teamId {
-                                await viewModel.fetchTeamData(teamId: teamId)
-                            }
-                            viewModel.screen = .team
+                    if viewModel.isTeamLoading {
+                        HStack(spacing: 10) {
+                            ProgressView().tint(.cyan)
+                            Text("Syncing team data...")
+                                .font(.caption.monospaced())
+                                .foregroundColor(.white.opacity(0.75))
+                            Spacer()
                         }
+                        .padding(12)
+                        .liquidGlass(cornerRadius: 14, kind: .clear, tint: .cyan)
+                    }
+
+                    if let teamErr = viewModel.teamErrorMessage {
+                        HStack(spacing: 10) {
+                            Text(teamErr)
+                                .font(.caption.monospaced())
+                                .foregroundColor(.red.opacity(0.95))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button("Retry") {
+                                if let teamId = viewModel.resolvedTeamId() {
+                                    viewModel.scheduleTeamFetch(teamId: teamId)
+                                }
+                            }
+                            .font(.caption.bold())
+                            .foregroundColor(.cyan)
+                        }
+                        .padding(12)
+                        .liquidGlass(cornerRadius: 14, kind: .clear, tint: .red)
+                    }
+
+                    Button {
+                        viewModel.enterTeamScreen()
                     } label: {
-                        HStack {
+                        HStack(spacing: 8) {
                             Image(systemName: "door.left.hand.open")
                             Text("Enter Team (\(memberCountText))")
                                 .font(.headline.bold())
@@ -72,8 +107,8 @@ struct LobbyView: View {
         }
         .preferredColorScheme(.dark)
         .task {
-            if let teamId = viewModel.currentTeam?.id ?? viewModel.currentUser?.teamId, !teamId.isEmpty {
-                await viewModel.fetchTeamData(teamId: teamId)
+            if let teamId = viewModel.resolvedTeamId() {
+                viewModel.scheduleTeamFetch(teamId: teamId)
             }
         }
     }
