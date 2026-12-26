@@ -15,25 +15,11 @@ struct LiquidGlassBackdrop: View {
     var isDark: Bool = true
 
     var body: some View {
-        ZStack {
+        Group {
             if isDark {
-                LinearGradient(
-                    colors: [
-                        Color(red: 0.08, green: 0.12, blue: 0.17),
-                        Color(red: 0.10, green: 0.15, blue: 0.21)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
+                Color(red: 0.04, green: 0.04, blue: 0.05)
             } else {
-                LinearGradient(
-                    colors: [
-                        Color(red: 0.94, green: 0.95, blue: 0.97),
-                        Color(red: 0.96, green: 0.97, blue: 0.98)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
+                Color(red: 0.96, green: 0.96, blue: 0.97)
             }
         }
         .ignoresSafeArea()
@@ -41,39 +27,43 @@ struct LiquidGlassBackdrop: View {
 }
 
 struct LiquidGlassModifier: ViewModifier {
-    var cornerRadius: CGFloat = 16
+    var cornerRadius: CGFloat = 18
     var kind: GlassSurfaceKind = .regular
-    var tint: Color = Color(red: 0.00, green: 0.53, blue: 0.80)
+    var tint: Color = .primary
     var isDark: Bool = true
 
     func body(content: Content) -> some View {
-        let baseFill: Color = {
+        let fillColor: Color = {
             if isDark {
                 switch kind {
-                case .clear: return Color(red: 0.13, green: 0.18, blue: 0.24).opacity(0.65)
-                case .regular: return Color(red: 0.13, green: 0.18, blue: 0.24)
-                case .interactive: return Color(red: 0.17, green: 0.23, blue: 0.30)
+                case .clear: return Color.white.opacity(0.05)
+                case .regular: return Color.white.opacity(0.08)
+                case .interactive: return Color.white.opacity(0.13)
                 }
             } else {
                 switch kind {
-                case .clear: return Color.white.opacity(0.75)
-                case .regular: return Color.white
-                case .interactive: return Color(red: 0.92, green: 0.95, blue: 0.98)
+                case .clear: return Color.white.opacity(0.65)
+                case .regular: return Color.white.opacity(0.92)
+                case .interactive: return Color.black.opacity(0.05)
                 }
             }
         }()
 
-        let strokeColor: Color = isDark
-            ? Color.white.opacity(kind == .interactive ? 0.14 : 0.07)
-            : Color.black.opacity(kind == .interactive ? 0.12 : 0.07)
+        let borderColor: Color = isDark
+            ? Color.white.opacity(kind == .interactive ? 0.22 : 0.12)
+            : Color.black.opacity(kind == .interactive ? 0.16 : 0.08)
 
         content
             .background(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(baseFill)
+                    .fill(.ultraThinMaterial)
                     .overlay(
                         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                            .stroke(strokeColor, lineWidth: 1)
+                            .fill(fillColor)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .stroke(borderColor, lineWidth: 0.8)
                     )
             )
     }
@@ -81,9 +71,9 @@ struct LiquidGlassModifier: ViewModifier {
 
 extension View {
     func liquidGlass(
-        cornerRadius: CGFloat = 16,
+        cornerRadius: CGFloat = 18,
         kind: GlassSurfaceKind = .regular,
-        tint: Color = Color(red: 0.00, green: 0.53, blue: 0.80),
+        tint: Color = .primary,
         isDark: Bool = true
     ) -> some View {
         modifier(LiquidGlassModifier(cornerRadius: cornerRadius, kind: kind, tint: tint, isDark: isDark))
