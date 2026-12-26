@@ -21,6 +21,7 @@ final class AuthViewModel: ObservableObject {
     private let defaults = UserDefaults.standard
 
     private let darkModeKey = "vedad_dark_mode"
+    private let profileCacheKey = "vedad_cached_profile_override"
 
     // Socket.IO for real-time chat
     private var socketManager: SocketManager?
@@ -42,6 +43,7 @@ final class AuthViewModel: ObservableObject {
     @Published var currentTeam: Team?
     @Published var teams: [Team] = []
     @Published var members: [User] = []
+    @Published var pendingRequests: [User] = []
     @Published var announcements: [Announcement] = []
     @Published var ranks: [Rank] = []
     @Published var messages: [ChatMessage] = []
@@ -76,7 +78,7 @@ final class AuthViewModel: ObservableObject {
         }
     }
 
-    // MARK: - Session
+    // MARK: - Session & Cache
 
     func restoreSession() {
         guard let token = storage.token, !token.isEmpty else {
@@ -86,7 +88,7 @@ final class AuthViewModel: ObservableObject {
         if let client = networkService as? APIClient {
             client.authToken = token
         }
-        Task {
+        Task { @MainActor in
             let meOk = await fetchMe()
             if meOk, let teamId = currentUser?.teamId, !teamId.isEmpty {
                 screen = .lobby
@@ -109,6 +111,7 @@ final class AuthViewModel: ObservableObject {
 
     private func clearSession() {
         storage.clear()
+        defaults.removeObject(forKey: profileCacheKey)
         activeTeamFetchTask?.cancel()
         activeTeamFetchTask = nil
         disconnectSocket()
@@ -118,6 +121,7 @@ final class AuthViewModel: ObservableObject {
         pendingInviteCode = nil
         pendingIsOwnerInvite = false
         members = []
+        pendingRequests = []
         announcements = []
         ranks = []
         messages = []
@@ -126,6 +130,35 @@ final class AuthViewModel: ObservableObject {
         isLoading = false
         isTeamLoading = false
         screen = .teamCodeLogin
+    }
+
+    private func persistProfileOverride(for user: User) {
+        let payload: [String: String] = [
+            "id": user.id,
+            "displayName": user.displayName,
+            "bio": user.bio,
+            "profileImageURL": user.profileImageURL ?? ""
+        ]
+        if let data = try? JSONEncoder().encode(payload) {
+            defaults.set(data, forKey: profileCacheKey)
+        }
+    }
+
+    private func applyCachedProfileOverride(to user: inout User) {
+        guard let data = defaults.data(forKey: profileCacheKey),
+              let payload = try? JSONDecoder().decode([String: String].self, from: data),
+              payload["id"] == user.id else { return }
+
+        if let name = payload["displayName"], !name.isEmpty {
+            user.displayName = name
+        }
+        if let bio = payload["bio"] {
+            user.bio = bio
+        }
+        if let avatar = payload["profileImageURL"], !avatar.isEmpty,
+           (user.profileImageURL == nil || user.profileImageURL?.isEmpty == true) {
+            user.profileImageURL = avatar
+        }
     }
 
     // MARK: - Helpers
@@ -203,7 +236,7 @@ final class AuthViewModel: ObservableObject {
 
     func scheduleTeamFetch(teamId: String) {
         activeTeamFetchTask?.cancel()
-        activeTeamFetchTask = Task { [weak self] in
+        activeTeamFetchTask = Task { @MainActor [weak self] in
             await self?.fetchTeamData(teamId: teamId)
         }
     }
@@ -302,7 +335,8 @@ final class AuthViewModel: ObservableObject {
         setAuthToken(result.token, userId: result.user.id)
         storage.username = result.user.username
 
-        let user = User(from: result.user)
+        var user = User(from: result.user)
+        applyCachedProfileOverride(to: &user)
         currentUser = user
 
         if let teamId = user.teamId, !teamId.isEmpty {
@@ -338,7 +372,9 @@ final class AuthViewModel: ObservableObject {
         do {
             let response: APIResponse<UserDTO> = try await networkService.request(AuthEndpoint.me)
             let dto = try unwrap(response)
-            currentUser = User(from: dto)
+            var user = User(from: dto)
+            applyCachedProfileOverride(to: &user)
+            currentUser = user
             errorMessage = nil
             return true
         } catch {
@@ -406,7 +442,6 @@ final class AuthViewModel: ObservableObject {
         } catch is CancellationError {
             // Cancelled due to a newer refresh request
         } catch {
-            // اگر تیم قبلی در حافظه هست، از خطای دیکدِ کامل روی لابی قفل نکن
             if currentTeam == nil {
                 currentTeam = Team(
                     id: cleanId,
@@ -432,6 +467,46 @@ final class AuthViewModel: ObservableObject {
         await fetchTeamData(teamId: teamId)
     }
 
+    // MARK: - Join Requests
+
+    func fetchPendingRequests() async {
+        guard let teamId = resolvedTeamId() else { return }
+        do {
+            let response: APIResponse<[UserDTO]> = try await networkService.request(
+                DynamicEndpoint(path: "/api/teams/\(teamId)/requests", method: .get, body: nil)
+            )
+            let list = try unwrap(response)
+            pendingRequests = list.map { User(from: $0) }
+        } catch {
+            #if DEBUG
+            print("[AuthViewModel] fetchPendingRequests error: \(error)")
+            #endif
+        }
+    }
+
+    func approveRequest(userId: String) async {
+        guard let teamId = resolvedTeamId() else { return }
+        _ = await run {
+            let body = try? JSONSerialization.data(withJSONObject: ["userId": userId])
+            let _: APIResponse<EmptyDTO> = try await networkService.request(
+                DynamicEndpoint(path: "/api/teams/\(teamId)/requests/approve", method: .post, body: body)
+            )
+            await fetchPendingRequests()
+            await fetchTeamData(teamId: teamId)
+        }
+    }
+
+    func rejectRequest(userId: String) async {
+        guard let teamId = resolvedTeamId() else { return }
+        _ = await run {
+            let body = try? JSONSerialization.data(withJSONObject: ["userId": userId])
+            let _: APIResponse<EmptyDTO> = try await networkService.request(
+                DynamicEndpoint(path: "/api/teams/\(teamId)/requests/reject", method: .post, body: body)
+            )
+            await fetchPendingRequests()
+        }
+    }
+
     // MARK: - Moderation & Profile
 
     func toggleDarkMode() {
@@ -446,6 +521,17 @@ final class AuthViewModel: ObservableObject {
                 TeamEndpoint.setRank(teamId: teamId, userId: userId, title: title, colorHex: colorHex)
             )
             _ = try unwrap(response)
+            await fetchTeamData(teamId: teamId)
+        }
+    }
+
+    func setVerifiedTick(for userId: String, isVerified: Bool) async {
+        guard let teamId = resolvedTeamId() else { return }
+        _ = await run {
+            let payload = try? JSONSerialization.data(withJSONObject: ["userId": userId, "isVerified": isVerified])
+            let _: APIResponse<EmptyDTO> = try await networkService.request(
+                DynamicEndpoint(path: "/api/teams/\(teamId)/verify", method: .post, body: payload)
+            )
             await fetchTeamData(teamId: teamId)
         }
     }
@@ -504,13 +590,27 @@ final class AuthViewModel: ObservableObject {
     }
 
     func updateProfile(displayName: String? = nil, bio: String? = nil, profileImageUrl: String? = nil) async {
-        _ = await run {
+        let prevAvatar = currentUser?.profileImageURL
+        let result = await run {
             let response: APIResponse<UserDTO> = try await networkService.request(
                 UserEndpoint.updateProfile(displayName: displayName, bio: bio, profileImageUrl: profileImageUrl)
             )
-            let dto = try unwrap(response)
-            currentUser = User(from: dto)
+            return try unwrap(response)
         }
+        guard let dto = result else { return }
+
+        var updated = User(from: dto)
+        if let displayName, !displayName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            updated.displayName = displayName
+        }
+        if let bio {
+            updated.bio = bio
+        }
+        if updated.profileImageURL == nil || updated.profileImageURL?.isEmpty == true {
+            updated.profileImageURL = profileImageUrl ?? prevAvatar
+        }
+        currentUser = updated
+        persistProfileOverride(for: updated)
     }
 
     /// آپلود هر فرمت عکس بدون محدودیت (PNG, JPG, HEIC, WEBP, GIF, TIFF, ...)
@@ -519,18 +619,26 @@ final class AuthViewModel: ObservableObject {
         let ext = contentType?.preferredFilenameExtension ?? "bin"
         let mime = contentType?.preferredMIMEType ?? "application/octet-stream"
 
-        _ = await run {
+        let result = await run {
             let response: APIResponse<AvatarUploadDTO> = try await client.upload(
                 AvatarUploadEndpoint(),
                 fileData: imageData,
                 fileName: "avatar.\(ext)",
                 mimeType: mime
             )
-            let dto = try unwrap(response)
-            currentUser = User(from: dto.user)
-            if let teamId = resolvedTeamId() {
-                await fetchTeamData(teamId: teamId)
-            }
+            return try unwrap(response)
+        }
+        guard let dto = result else { return }
+
+        var updated = User(from: dto.user)
+        if updated.profileImageURL == nil || updated.profileImageURL?.isEmpty == true {
+            updated.profileImageURL = dto.profileImageUrl ?? currentUser?.profileImageURL
+        }
+        currentUser = updated
+        persistProfileOverride(for: updated)
+
+        if let teamId = resolvedTeamId() {
+            await fetchTeamData(teamId: teamId)
         }
     }
 
@@ -677,7 +785,15 @@ final class AuthViewModel: ObservableObject {
     func logout() { clearSession() }
 }
 
-// MARK: - DTOs
+// MARK: - DTOs & Endpoints
+
+private struct DynamicEndpoint: Endpoint {
+    let path: String
+    let method: HTTPMethod
+    var headers: [String: String]? { nil }
+    var queryItems: [URLQueryItem]? { nil }
+    let body: Data?
+}
 
 private struct AvatarUploadEndpoint: Endpoint {
     var path: String { "/api/users/avatar" }
