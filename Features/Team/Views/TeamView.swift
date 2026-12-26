@@ -33,7 +33,7 @@ struct TeamView: View {
     @State private var announcementTitle = ""
     @State private var announcementMessage = ""
 
-    // Chat + Photo Picker (باز برای همه ممبرها)
+    // Chat + Photo Picker
     @State private var chatDraft = ""
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var pendingPhotoData: Data?
@@ -84,20 +84,11 @@ struct TeamView: View {
                 }
             }
             .navigationBarHidden(true)
+            .background(photoSelectionObserver)
             .task {
                 if let teamId = viewModel.resolvedTeamId() {
                     await viewModel.fetchTeamData(teamId: teamId)
                     await viewModel.fetchMessages(teamId: teamId)
-                }
-            }
-            .onChange(of: selectedPhotoItem) { _, newItem in
-                guard let newItem else { return }
-                Task { @MainActor in
-                    if let data = try? await newItem.loadTransferable(type: Data.self),
-                       let img = UIImage(data: data) {
-                        pendingPhotoData = data
-                        pendingPhotoPreview = img
-                    }
                 }
             }
             .sheet(isPresented: $showingTeamInfoSheet) { teamInfoSheet(team: team) }
@@ -105,6 +96,34 @@ struct TeamView: View {
             .sheet(isPresented: $showingAnnouncementSheet) { announcementSheet }
         }
         .preferredColorScheme(isDark ? .dark : .light)
+    }
+
+    @ViewBuilder
+    private var photoSelectionObserver: some View {
+        if #available(iOS 17.0, *) {
+            Color.clear
+                .frame(width: 0, height: 0)
+                .onChange(of: selectedPhotoItem) { _, newItem in
+                    loadSelectedPhoto(newItem)
+                }
+        } else {
+            Color.clear
+                .frame(width: 0, height: 0)
+                .onChange(of: selectedPhotoItem) { newItem in
+                    loadSelectedPhoto(newItem)
+                }
+        }
+    }
+
+    private func loadSelectedPhoto(_ item: PhotosPickerItem?) {
+        guard let item else { return }
+        Task { @MainActor in
+            if let data = try? await item.loadTransferable(type: Data.self),
+               let img = UIImage(data: data) {
+                pendingPhotoData = data
+                pendingPhotoPreview = img
+            }
+        }
     }
 
     // MARK: - Top Bars & Dock
@@ -116,7 +135,7 @@ struct TeamView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.left").font(.subheadline.weight(.semibold))
-                    Text("\(max(viewModel.messages.count, 0))")
+                    Text("\(viewModel.messages.count)")
                         .font(.caption.weight(.bold))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
@@ -209,7 +228,7 @@ struct TeamView: View {
                 }()
 
                 Button {
-                    withAnimation(.snappy(duration: 0.22)) { selectedTab = tab }
+                    withAnimation(.easeInOut(duration: 0.18)) { selectedTab = tab }
                 } label: {
                     HStack(spacing: 6) {
                         ZStack(alignment: .topTrailing) {
@@ -261,10 +280,7 @@ struct TeamView: View {
                             isDark: isDark,
                             canManageAdmin: canManageAdmin,
                             onBanUnban: canModerate ? {
-                                Task { @MainActor in
-                                    if isBanned { await viewModel.unbanUser(userId: memberId) }
-                                    else { await viewModel.banUser(userId: memberId) }
-                                }
+                                handleBanToggle(userId: memberId, isBanned: isBanned)
                             } : nil,
                             onSetRank: viewModel.isCurrentUserAdmin ? {
                                 rankMember = member
@@ -273,15 +289,10 @@ struct TeamView: View {
                                 showingRankSheet = true
                             } : nil,
                             onToggleAdmin: canManageAdmin ? {
-                                Task { @MainActor in
-                                    if isAdmin { await viewModel.removeAdmin(userId: memberId) }
-                                    else { await viewModel.makeAdmin(userId: memberId) }
-                                }
+                                handleAdminToggle(userId: memberId, isAdmin: isAdmin)
                             } : nil,
                             onToggleVerified: viewModel.isCurrentUserAdmin ? {
-                                Task { @MainActor in
-                                    await viewModel.setVerifiedTick(for: memberId, isVerified: !isVerified)
-                                }
+                                handleVerifiedToggle(userId: memberId, verified: !isVerified)
                             } : nil
                         )
                     }
@@ -314,7 +325,7 @@ struct TeamView: View {
                             .contextMenu {
                                 if viewModel.isCurrentUserAdmin {
                                     Button(role: .destructive) {
-                                        Task { @MainActor in await viewModel.deleteAnnouncement(annId) }
+                                        handleDeleteAnnouncement(id: annId)
                                     } label: {
                                         Label(L10n.deleteAnnouncement, systemImage: "trash")
                                     }
@@ -393,7 +404,6 @@ struct TeamView: View {
                 .padding(.horizontal, 12)
             }
 
-            // نوار ارسال کپسولی شیشه‌ای (باز برای همه اعضای تیم)
             HStack(spacing: 8) {
                 PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
                     Image(systemName: "paperclip")
@@ -408,20 +418,15 @@ struct TeamView: View {
 
                 Button {
                     let text = chatDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let photoData = pendingPhotoData
-                    guard !text.isEmpty || photoData != nil else { return }
+                    let hasPhoto = pendingPhotoData != nil
+                    guard !text.isEmpty || hasPhoto else { return }
                     chatDraft = ""
                     pendingPhotoData = nil
                     pendingPhotoPreview = nil
                     selectedPhotoItem = nil
 
-                    Task { @MainActor in
-                        if let photoData {
-                            await viewModel.sendPhotoMessage(imageData: photoData, caption: text)
-                        } else {
-                            await viewModel.sendMessage(text)
-                        }
-                    }
+                    let outbound = text.isEmpty ? "[Photo]" : text
+                    handleSendMessage(outbound)
                 } label: {
                     Image(systemName: "paperplane.fill")
                         .foregroundColor(isDark ? .black : .white)
@@ -434,6 +439,46 @@ struct TeamView: View {
             .liquidGlass(cornerRadius: 999, kind: .interactive, isDark: isDark)
             .padding(.horizontal, 12)
             .padding(.bottom, 10)
+        }
+    }
+
+    // MARK: - Actions
+
+    private func handleBanToggle(userId: String, isBanned: Bool) {
+        Task { @MainActor in
+            if isBanned {
+                await viewModel.unbanUser(userId)
+            } else {
+                await viewModel.banUser(userId)
+            }
+        }
+    }
+
+    private func handleAdminToggle(userId: String, isAdmin: Bool) {
+        Task { @MainActor in
+            if isAdmin {
+                await viewModel.removeAdmin(userId)
+            } else {
+                await viewModel.makeAdmin(userId)
+            }
+        }
+    }
+
+    private func handleVerifiedToggle(userId: String, verified: Bool) {
+        Task { @MainActor in
+            await viewModel.setVerifiedTick(for: userId, isVerified: verified)
+        }
+    }
+
+    private func handleDeleteAnnouncement(id: String) {
+        Task { @MainActor in
+            await viewModel.deleteAnnouncement(id)
+        }
+    }
+
+    private func handleSendMessage(_ text: String) {
+        Task { @MainActor in
+            await viewModel.sendMessage(text)
         }
     }
 
