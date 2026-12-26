@@ -19,6 +19,13 @@ struct UserProfileView: View {
 
     private var isDark: Bool { viewModel.isDarkMode }
 
+    private var avatarURL: URL? {
+        guard let urlStr = viewModel.currentUser?.profileImageURL, !urlStr.isEmpty else {
+            return nil
+        }
+        return URL(string: urlStr)
+    }
+
     var body: some View {
         ZStack {
             LiquidGlassBackdrop(isDark: isDark)
@@ -54,9 +61,8 @@ struct UserProfileView: View {
                                     Image(uiImage: previewImage)
                                         .resizable()
                                         .scaledToFill()
-                                } else if let urlStr = viewModel.currentUser?.profileImageURL,
-                                          let url = URL(string: urlStr), !urlStr.isEmpty {
-                                    AsyncImage(url: url) { image in
+                                } else if let avatarURL {
+                                    AsyncImage(url: avatarURL) { image in
                                         image.resizable().scaledToFill()
                                     } placeholder: {
                                         Image(systemName: "person.crop.circle.badge.plus")
@@ -73,21 +79,7 @@ struct UserProfileView: View {
                             .clipShape(Circle())
                             .liquidGlass(cornerRadius: 999, kind: .interactive, isDark: isDark)
                         }
-                        .onChange(of: selectedPhotoItem) { _, newItem in
-                            guard let newItem else { return }
-                            Task { @MainActor in
-                                if let data = try? await newItem.loadTransferable(type: Data.self), !data.isEmpty {
-                                    let detectedType = newItem.supportedContentTypes.first ?? .image
-                                    if let uiImg = UIImage(data: data) {
-                                        previewImage = uiImg
-                                    }
-                                    await viewModel.uploadAvatar(imageData: data, contentType: detectedType)
-                                    if viewModel.errorMessage == nil {
-                                        statusMessage = "Photo updated"
-                                    }
-                                }
-                            }
-                        }
+                        .background(photoObserver)
 
                         Text("هر فرمت عکسی مجاز است")
                             .font(.caption.monospaced())
@@ -147,6 +139,39 @@ struct UserProfileView: View {
         .onAppear {
             displayName = viewModel.currentUser?.displayName ?? ""
             bio = viewModel.currentUser?.bio ?? ""
+        }
+    }
+
+    @ViewBuilder
+    private var photoObserver: some View {
+        if #available(iOS 17.0, *) {
+            Color.clear
+                .frame(width: 0, height: 0)
+                .onChange(of: selectedPhotoItem) { _, newItem in
+                    handleSelectedPhoto(newItem)
+                }
+        } else {
+            Color.clear
+                .frame(width: 0, height: 0)
+                .onChange(of: selectedPhotoItem) { newItem in
+                    handleSelectedPhoto(newItem)
+                }
+        }
+    }
+
+    private func handleSelectedPhoto(_ newItem: PhotosPickerItem?) {
+        guard let newItem else { return }
+        Task { @MainActor in
+            if let data = try? await newItem.loadTransferable(type: Data.self), !data.isEmpty {
+                let detectedType = newItem.supportedContentTypes.first ?? .image
+                if let uiImg = UIImage(data: data) {
+                    previewImage = uiImg
+                }
+                await viewModel.uploadAvatar(imageData: data, contentType: detectedType)
+                if viewModel.errorMessage == nil {
+                    statusMessage = "Photo updated"
+                }
+            }
         }
     }
 }
