@@ -171,8 +171,8 @@ final class AuthViewModel: ObservableObject {
 
     func enterTeamScreen() {
         teamErrorMessage = nil
-        let resolvedTeamId = resolvedTeamId()
-        if currentTeam == nil, let teamId = resolvedTeamId {
+        let resolvedId = resolvedTeamId()
+        if currentTeam == nil, let teamId = resolvedId {
             currentTeam = Team(
                 id: teamId,
                 name: "Beat Team",
@@ -186,7 +186,7 @@ final class AuthViewModel: ObservableObject {
             )
         }
         screen = .team
-        if let teamId = resolvedTeamId {
+        if let teamId = resolvedId {
             scheduleTeamFetch(teamId: teamId)
             connectSocket(teamId: teamId)
         } else {
@@ -360,7 +360,7 @@ final class AuthViewModel: ObservableObject {
         defer { isTeamLoading = false }
 
         do {
-            let response: APIResponse<TeamDTO> = try await withThrowingTaskGroup(of: APIResponse<TeamDTO>.self) { group in
+            let response: APIResponse<FlexibleTeamResponse> = try await withThrowingTaskGroup(of: APIResponse<FlexibleTeamResponse>.self) { group in
                 group.addTask {
                     try await self.networkService.request(TeamEndpoint.team(cleanId))
                 }
@@ -373,7 +373,10 @@ final class AuthViewModel: ObservableObject {
                 return first
             }
 
-            let dto = try unwrap(response)
+            let payload = try unwrap(response)
+            guard let dto = payload.resolvedTeam else {
+                throw NetworkError.serverError("اطلاعات تیم در پاسخ سرور یافت نشد")
+            }
 
             let resolvedBio: String = {
                 let value = (dto.bio ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -399,10 +402,24 @@ final class AuthViewModel: ObservableObject {
             announcements = (dto.announcements ?? []).map { Announcement(from: $0) }
             ranks = members
                 .filter { $0.rank != nil }
-                .map { Rank(id: $0.id, title: $0.rank!, colorHex: $0.rankColorHex ?? "#9AA0A6", assignedTo: $0.id) }
+                .map { Rank(id: $0.id, title: $0.rank!, colorHex: $0.rankColorHex ?? "#0088CC", assignedTo: $0.id) }
         } catch is CancellationError {
             // Cancelled due to a newer refresh request
         } catch {
+            // اگر تیم قبلی در حافظه هست، از خطای دیکدِ کامل روی لابی قفل نکن
+            if currentTeam == nil {
+                currentTeam = Team(
+                    id: cleanId,
+                    name: "Beat Team",
+                    bio: "Beat Team",
+                    profileImageURL: nil,
+                    inviteCode: "org12-ZXVedadx",
+                    ownerId: "",
+                    adminIds: [],
+                    memberIds: [],
+                    announcement: nil
+                )
+            }
             teamErrorMessage = describeError(error)
             #if DEBUG
             print("[AuthViewModel] fetchTeamData error: \(error)")
@@ -647,8 +664,10 @@ final class AuthViewModel: ObservableObject {
     }
 
     var isCurrentUserAdmin: Bool {
-        guard let user = currentUser, let team = currentTeam else { return false }
-        return team.adminIds.contains(user.id) || user.role == .superAdmin || user.role == .admin
+        guard let user = currentUser else { return false }
+        if user.role == .superAdmin || user.role == .admin { return true }
+        if let team = currentTeam, team.adminIds.contains(user.id) { return true }
+        return false
     }
 
     var isSuperAdmin: Bool {
@@ -716,7 +735,21 @@ extension User {
         self.teamId = dto.teamId
         self.rank = dto.rank
         self.rankColorHex = dto.rankColorHex
-        self.role = UserRole(rawValue: (dto.role ?? "member").lowercased()) ?? .member
+
+        let normalizedRole = (dto.role ?? "member")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: "-", with: "_")
+        if let exact = UserRole(rawValue: normalizedRole) {
+            self.role = exact
+        } else if normalizedRole.contains("super") || normalizedRole.contains("owner") {
+            self.role = .superAdmin
+        } else if normalizedRole.contains("admin") {
+            self.role = .admin
+        } else {
+            self.role = .member
+        }
+
         self.isBanned = dto.isBanned ?? false
         self.isPremium = dto.isPremium ?? false
         self.isVerified = dto.isVerified ?? false
@@ -736,6 +769,39 @@ private struct TeamDTO: Decodable {
     let announcement: String?
     let members: [UserDTO]?
     let announcements: [AnnouncementDTO]?
+}
+
+private struct FlexibleTeamResponse: Decodable {
+    let id: String?
+    let name: String?
+    let bio: String?
+    let profileImageUrl: String?
+    let inviteCode: String?
+    let ownerId: String?
+    let adminIds: [String]?
+    let memberIds: [String]?
+    let announcement: String?
+    let members: [UserDTO]?
+    let announcements: [AnnouncementDTO]?
+    let team: TeamDTO?
+
+    var resolvedTeam: TeamDTO? {
+        if let team { return team }
+        guard let id, !id.isEmpty else { return nil }
+        return TeamDTO(
+            id: id,
+            name: name ?? "Beat Team",
+            bio: bio,
+            profileImageUrl: profileImageUrl,
+            inviteCode: inviteCode,
+            ownerId: ownerId,
+            adminIds: adminIds,
+            memberIds: memberIds,
+            announcement: announcement,
+            members: members,
+            announcements: announcements
+        )
+    }
 }
 
 private struct AnnouncementDTO: Decodable {
