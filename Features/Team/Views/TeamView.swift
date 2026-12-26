@@ -251,18 +251,18 @@ struct TeamView: View {
                     )
                 } else {
                     ForEach(viewModel.members) { member in
+                        let memberId = member.id
+                        let isBanned = member.isBanned
+                        let isAdmin = member.role == .admin || member.role == .superAdmin
+                        let canModerate = viewModel.isCurrentUserAdmin && memberId != viewModel.currentUser?.id
+                        let canManageAdmin = viewModel.isSuperAdmin && memberId != viewModel.currentUser?.id
+
                         MemberRow(
                             member: member,
                             isDark: isDark,
-                            canManageAdmin: viewModel.isSuperAdmin && member.id != viewModel.currentUser?.id,
-                            onBanUnban: viewModel.isCurrentUserAdmin && member.id != viewModel.currentUser?.id ? {
-                                Task {
-                                    if member.isBanned {
-                                        await viewModel.unbanUser(member.id)
-                                    } else {
-                                        await viewModel.banUser(member.id)
-                                    }
-                                }
+                            canManageAdmin: canManageAdmin,
+                            onBanUnban: canModerate ? {
+                                triggerBanToggle(userId: memberId, isBanned: isBanned)
                             } : nil,
                             onSetRank: viewModel.isCurrentUserAdmin ? {
                                 rankMember = member
@@ -270,14 +270,8 @@ struct TeamView: View {
                                 rankColorHex = member.rankColorHex ?? "#0088CC"
                                 showingRankSheet = true
                             } : nil,
-                            onToggleAdmin: viewModel.isSuperAdmin && member.id != viewModel.currentUser?.id ? {
-                                Task {
-                                    if member.role == .admin || member.role == .superAdmin {
-                                        await viewModel.removeAdmin(member.id)
-                                    } else {
-                                        await viewModel.makeAdmin(member.id)
-                                    }
-                                }
+                            onToggleAdmin: canManageAdmin ? {
+                                triggerAdminToggle(userId: memberId, isAdmin: isAdmin)
                             } : nil
                         )
                     }
@@ -313,11 +307,12 @@ struct TeamView: View {
                     )
                 } else {
                     ForEach(viewModel.announcements) { ann in
+                        let annId = ann.id
                         AnnouncementRow(announcement: ann, isDark: isDark)
                             .contextMenu {
                                 if viewModel.isCurrentUserAdmin {
                                     Button(role: .destructive) {
-                                        Task { await viewModel.deleteAnnouncement(ann.id) }
+                                        triggerDeleteAnnouncement(id: annId)
                                     } label: {
                                         Label(L10n.deleteAnnouncement, systemImage: "trash")
                                     }
@@ -385,7 +380,7 @@ struct TeamView: View {
                         let text = chatDraft.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !text.isEmpty else { return }
                         chatDraft = ""
-                        Task { await viewModel.sendMessage(text) }
+                        triggerSendMessage(text)
                     } label: {
                         Image(systemName: "paperplane.fill")
                             .foregroundColor(.white)
@@ -405,6 +400,40 @@ struct TeamView: View {
                     .padding(.vertical, 10)
                     .background(TelegramPalette.card(isDark: isDark))
             }
+        }
+    }
+
+    // MARK: - Actions (Disambiguated Swift 6 Tasks)
+
+    private func triggerBanToggle(userId: String, isBanned: Bool) {
+        Task { @MainActor in
+            if isBanned {
+                await viewModel.unbanUser(userId)
+            } else {
+                await viewModel.banUser(userId)
+            }
+        }
+    }
+
+    private func triggerAdminToggle(userId: String, isAdmin: Bool) {
+        Task { @MainActor in
+            if isAdmin {
+                await viewModel.removeAdmin(userId)
+            } else {
+                await viewModel.makeAdmin(userId)
+            }
+        }
+    }
+
+    private func triggerDeleteAnnouncement(id: String) {
+        Task { @MainActor in
+            await viewModel.deleteAnnouncement(id)
+        }
+    }
+
+    private func triggerSendMessage(_ text: String) {
+        Task { @MainActor in
+            await viewModel.sendMessage(text)
         }
     }
 
@@ -460,8 +489,11 @@ struct TeamView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L10n.setRankButton) {
                         guard let member = rankMember, !rankTitle.isEmpty else { return }
-                        Task {
-                            await viewModel.setRank(for: member.id, title: rankTitle, colorHex: rankColorHex)
+                        let userId = member.id
+                        let title = rankTitle
+                        let colorHex = rankColorHex
+                        Task { @MainActor in
+                            await viewModel.setRank(for: userId, title: title, colorHex: colorHex)
                             closeRankSheet()
                         }
                     }
@@ -492,7 +524,7 @@ struct TeamView: View {
                         let title = announcementTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                         let message = announcementMessage.trimmingCharacters(in: .whitespacesAndNewlines)
                         guard !title.isEmpty, !message.isEmpty else { return }
-                        Task {
+                        Task { @MainActor in
                             await viewModel.postAnnouncement(title: title, message: message)
                             announcementTitle = ""
                             announcementMessage = ""
