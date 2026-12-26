@@ -5,140 +5,256 @@
 
 import SwiftUI
 
+private enum TeamTab: String, CaseIterable {
+    case members = "Members"
+    case announcements = "Notices"
+    case chat = "Chat"
+}
+
+private enum TelegramPalette {
+    static func background(isDark: Bool) -> Color {
+        isDark ? Color(red: 0.09, green: 0.13, blue: 0.18) : Color(red: 0.95, green: 0.95, blue: 0.96)
+    }
+
+    static func card(isDark: Bool) -> Color {
+        isDark ? Color(red: 0.13, green: 0.18, blue: 0.24) : Color.white
+    }
+
+    static func secondary(isDark: Bool) -> Color {
+        isDark ? Color(red: 0.17, green: 0.23, blue: 0.30) : Color(red: 0.91, green: 0.92, blue: 0.94)
+    }
+
+    static func accent(isDark: Bool) -> Color {
+        isDark ? Color(red: 0.39, green: 0.71, blue: 0.96) : Color(red: 0.00, green: 0.53, blue: 0.80)
+    }
+
+    static func outgoingBubble(isDark: Bool) -> Color {
+        isDark ? Color(red: 0.17, green: 0.32, blue: 0.45) : Color(red: 0.86, green: 0.95, blue: 1.00)
+    }
+
+    static func border(isDark: Bool) -> Color {
+        isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.08)
+    }
+}
+
 struct TeamView: View {
     @EnvironmentObject var viewModel: AuthViewModel
 
-    // Rank-assignment sheet (admin / super-admin only)
+    @State private var selectedTab: TeamTab = .members
+
+    // Rank assignment sheet (admin / super-admin)
     @State private var rankMember: User?
     @State private var rankTitle: String = ""
-    @State private var rankColorHex: String = "#0088cc"
+    @State private var rankColorHex: String = "#0088CC"
     @State private var showingRankSheet = false
 
+    // Team info / bio sheet
+    @State private var showingTeamInfoSheet = false
+
+    // Admin announcement sheet
+    @State private var showingAnnouncementSheet = false
+    @State private var announcementTitle = ""
+    @State private var announcementMessage = ""
+
+    // Broadcast chat composer (admin only)
+    @State private var chatDraft = ""
+
+    private var isDark: Bool { viewModel.isDarkMode }
+
     var body: some View {
-        Group {
-            if let team = viewModel.currentTeam {
-                teamContent(team: team)
-            } else {
-                ProgressView()
-            }
-        }
-        .navigationTitle(viewModel.currentTeam?.name ?? L10n.teamVedad)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button { viewModel.screen = .userProfile } label: {
-                    Image(systemName: "person.crop.circle")
+        let team = viewModel.currentTeam ?? Team(
+            id: viewModel.resolvedTeamId() ?? "team",
+            name: L10n.teamVedad,
+            bio: "Beat Team",
+            profileImageURL: nil,
+            inviteCode: "org12-ZXVedadx",
+            ownerId: "",
+            adminIds: [],
+            memberIds: [],
+            announcement: nil
+        )
+
+        NavigationStack {
+            ZStack {
+                TelegramPalette.background(isDark: isDark)
+                    .ignoresSafeArea()
+
+                VStack(spacing: 0) {
+                    teamHeaderCard(team: team)
+                        .padding(.horizontal, 12)
+                        .padding(.top, 8)
+
+                    telegramSegmentedBar
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+
+                    switch selectedTab {
+                    case .members:
+                        membersTabContent(team: team)
+                    case .announcements:
+                        announcementsTabContent
+                    case .chat:
+                        broadcastChatContent
+                    }
                 }
             }
-        }
-        .sheet(isPresented: $showingRankSheet) {
-            NavigationStack {
-                ZStack {
-                    Color.elevatedSurface.ignoresSafeArea()
+            .navigationTitle(team.name)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button {
+                        viewModel.screen = .lobby
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.left")
+                            Text("Lobby")
+                        }
+                        .foregroundColor(TelegramPalette.accent(isDark: isDark))
+                    }
+                }
 
-                    VStack(spacing: VedadSpacing.lg) {
-                        if let member = rankMember {
-                            Text(member.displayName).font(Font.Vedad.title2).fontWeight(.bold)
-                            Text("@\(member.username)").font(Font.Vedad.subheadline).foregroundColor(.secondary)
-
-                            VStack(alignment: .leading, spacing: VedadSpacing.md) {
-                                TextField(L10n.setRankTitle, text: $rankTitle)
-                                    .textFieldStyle(.roundedBorder)
-                                TextField(L10n.setRankColor, text: $rankColorHex)
-                                    .textFieldStyle(.roundedBorder)
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    HStack(spacing: 12) {
+                        if viewModel.isCurrentUserAdmin && selectedTab == .announcements {
+                            Button {
+                                showingAnnouncementSheet = true
+                            } label: {
+                                Image(systemName: "megaphone.fill")
+                                    .foregroundColor(TelegramPalette.accent(isDark: isDark))
                             }
-                            .padding(.horizontal, VedadSpacing.lg)
+                        }
 
-                            GlassButton(title: L10n.setRankButton, icon: "star.fill") {
-                                guard let member = rankMember, !rankTitle.isEmpty else { return }
-                                Task {
-                                    await viewModel.setRank(for: member.id, title: rankTitle, colorHex: rankColorHex)
-                                    closeRankSheet()
-                                }
-                            }
-                            .disabled(rankTitle.isEmpty)
+                        Button {
+                            viewModel.screen = .userProfile
+                        } label: {
+                            Image(systemName: "person.crop.circle")
+                                .foregroundColor(TelegramPalette.accent(isDark: isDark))
                         }
                     }
-                    .padding(.vertical)
-                }
-                .toolbar {
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        Button(L10n.cancel) { closeRankSheet() }
-                    }
                 }
             }
+            .task {
+                if let teamId = viewModel.resolvedTeamId() {
+                    await viewModel.fetchTeamData(teamId: teamId)
+                    await viewModel.fetchMessages(teamId: teamId)
+                }
+            }
+            .sheet(isPresented: $showingTeamInfoSheet) {
+                teamInfoSheet(team: team)
+            }
+            .sheet(isPresented: $showingRankSheet) {
+                rankAssignmentSheet
+            }
+            .sheet(isPresented: $showingAnnouncementSheet) {
+                announcementSheet
+            }
         }
+        .preferredColorScheme(isDark ? .dark : .light)
     }
 
-    private func closeRankSheet() {
-        showingRankSheet = false
-        rankMember = nil
-        rankTitle = ""
-        rankColorHex = "#0088cc"
+    // MARK: - Header & Segmented Bar
+
+    private func teamHeaderCard(team: Team) -> some View {
+        Button {
+            showingTeamInfoSheet = true
+        } label: {
+            HStack(spacing: 14) {
+                teamAvatar(team: team, size: 58)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(team.name)
+                            .font(.headline.weight(.semibold))
+                            .foregroundColor(.primary)
+                        if viewModel.isSuperAdmin {
+                            Image(systemName: "checkmark.seal.fill")
+                                .font(.caption)
+                                .foregroundColor(TelegramPalette.accent(isDark: isDark))
+                        }
+                    }
+
+                    Text(team.bio.isEmpty ? "Beat Team" : team.bio)
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+
+                    Text("\(max(viewModel.members.count, team.memberIds.count)) members • Tap for bio & invite")
+                        .font(.caption)
+                        .foregroundColor(TelegramPalette.accent(isDark: isDark))
+                }
+
+                Spacer()
+
+                Image(systemName: "info.circle")
+                    .foregroundColor(.secondary)
+            }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(TelegramPalette.card(isDark: isDark))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(TelegramPalette.border(isDark: isDark), lineWidth: 1)
+                    )
+            )
+        }
+        .buttonStyle(.plain)
     }
 
-    @ViewBuilder
-    private func teamContent(team: Team) -> some View {
-        ZStack {
-            Color.elevatedSurface.ignoresSafeArea()
-
-            ScrollView {
-                VStack(spacing: VedadSpacing.lg) {
-                    VStack(spacing: VedadSpacing.md) {
-                        if let urlString = team.profileImageURL, let url = URL(string: urlString) {
-                            AsyncImage(url: url) { image in image.resizable() } placeholder: {
-                                Color.secondaryBackground
-                            }
-                            .frame(width: 88, height: 88)
-                            .clipShape(Circle())
-                        } else {
-                            Circle().fill(Color.brandPrimary.opacity(0.2)).frame(width: 88, height: 88)
-                                .overlay(Text(String(team.name.prefix(1))).font(.title2.weight(.bold)).foregroundColor(.brandPrimary))
-                        }
-                        Text(team.name).font(Font.Vedad.title2).fontWeight(.bold)
-                        Text(team.bio).font(Font.Vedad.subheadline).foregroundColor(.secondary).multilineTextAlignment(.center)
+    private var telegramSegmentedBar: some View {
+        HStack(spacing: 4) {
+            ForEach(TeamTab.allCases, id: \.self) { tab in
+                let active = selectedTab == tab
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        selectedTab = tab
                     }
-                    .padding()
-                    .glassCard(cornerRadius: VedadRadius.xl)
-                    .padding(.horizontal, VedadSpacing.md)
+                } label: {
+                    Text(tab.rawValue)
+                        .font(.subheadline.weight(active ? .semibold : .medium))
+                        .foregroundColor(active ? .white : .secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(active ? TelegramPalette.accent(isDark: isDark) : Color.clear)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .fill(TelegramPalette.secondary(isDark: isDark))
+        )
+    }
 
-                    SectionHeader(title: L10n.announcementsAdmin)
-                    if viewModel.announcements.isEmpty {
-                        EmptyState(icon: "bell.slash", title: L10n.noAnnouncements, subtitle: L10n.noAnnouncementsDesc)
-                    } else {
-                        if viewModel.isCurrentUserAdmin {
-                            ForEach(viewModel.announcements) { ann in
-                                AnnouncementRow(announcement: ann)
-                                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                        Button(role: .destructive) {
-                                            Task {
-                                                await viewModel.deleteAnnouncement(ann.id)
-                                            }
-                                        } label: {
-                                            Text(L10n.deleteAnnouncement)
-                                        }
-                                    }
-                            }
-                        } else {
-                            ForEach(viewModel.announcements) { ann in
-                                AnnouncementRow(announcement: ann)
-                            }
-                        }
-                    }
+    // MARK: - Tabs
 
-                    SectionHeader(title: L10n.membersRanks)
-                    if viewModel.ranks.isEmpty {
-                        EmptyState(icon: "star.slash", title: L10n.noRanksSet, subtitle: L10n.noRanksDesc)
-                    } else {
-                        ForEach(viewModel.ranks) { rank in
-                            RankRow(rank: rank)
-                        }
-                    }
+    private func membersTabContent(team: Team) -> some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                if viewModel.isTeamLoading && viewModel.members.isEmpty {
+                    ProgressView("Loading team...")
+                        .tint(TelegramPalette.accent(isDark: isDark))
+                        .padding(.top, 24)
+                }
 
-                    SectionHeader(title: "\(L10n.membersList) (\(viewModel.members.count))")
+                SectionHeader(title: "\(L10n.membersList) (\(viewModel.members.count))")
+
+                if viewModel.members.isEmpty {
+                    EmptyState(
+                        icon: "person.2.slash",
+                        title: L10n.membersList,
+                        subtitle: team.inviteCode
+                    )
+                } else {
                     ForEach(viewModel.members) { member in
                         MemberRow(
                             member: member,
+                            isDark: isDark,
+                            canManageAdmin: viewModel.isSuperAdmin && member.id != viewModel.currentUser?.id,
                             onBanUnban: viewModel.isCurrentUserAdmin && member.id != viewModel.currentUser?.id ? {
                                 Task {
                                     if member.isBanned {
@@ -151,27 +267,292 @@ struct TeamView: View {
                             onSetRank: viewModel.isCurrentUserAdmin ? {
                                 rankMember = member
                                 rankTitle = member.rank ?? ""
-                                rankColorHex = member.rankColorHex ?? "#0088cc"
+                                rankColorHex = member.rankColorHex ?? "#0088CC"
                                 showingRankSheet = true
+                            } : nil,
+                            onToggleAdmin: viewModel.isSuperAdmin && member.id != viewModel.currentUser?.id ? {
+                                Task {
+                                    if member.role == .admin || member.role == .superAdmin {
+                                        await viewModel.removeAdmin(member.id)
+                                    } else {
+                                        await viewModel.makeAdmin(member.id)
+                                    }
+                                }
                             } : nil
                         )
                     }
                 }
-                .padding(.vertical)
+            }
+            .padding(.bottom, 20)
+        }
+        .refreshable {
+            await viewModel.refreshTeamData()
+        }
+    }
+
+    private var announcementsTabContent: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                HStack {
+                    SectionHeader(title: L10n.announcementsAdmin)
+                    if viewModel.isCurrentUserAdmin {
+                        Button("New") {
+                            showingAnnouncementSheet = true
+                        }
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(TelegramPalette.accent(isDark: isDark))
+                        .padding(.trailing, 14)
+                    }
+                }
+
+                if viewModel.announcements.isEmpty {
+                    EmptyState(
+                        icon: "megaphone",
+                        title: L10n.noAnnouncements,
+                        subtitle: L10n.noAnnouncementsDesc
+                    )
+                } else {
+                    ForEach(viewModel.announcements) { ann in
+                        AnnouncementRow(announcement: ann, isDark: isDark)
+                            .contextMenu {
+                                if viewModel.isCurrentUserAdmin {
+                                    Button(role: .destructive) {
+                                        Task { await viewModel.deleteAnnouncement(ann.id) }
+                                    } label: {
+                                        Label(L10n.deleteAnnouncement, systemImage: "trash")
+                                    }
+                                }
+                            }
+                    }
+                }
+            }
+            .padding(.bottom, 20)
+        }
+        .refreshable {
+            await viewModel.refreshTeamData()
+        }
+    }
+
+    private var broadcastChatContent: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    if viewModel.messages.isEmpty {
+                        EmptyState(
+                            icon: "bubble.left.and.bubble.right",
+                            title: "Admin Channel",
+                            subtitle: "Only admins can post updates here."
+                        )
+                        .padding(.top, 12)
+                    } else {
+                        ForEach(viewModel.messages) { msg in
+                            let isMine = msg.senderId == viewModel.currentUser?.id
+                            VStack(alignment: isMine ? .trailing : .leading, spacing: 4) {
+                                Text(msg.senderName)
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundColor(TelegramPalette.accent(isDark: isDark))
+                                Text(msg.text)
+                                    .font(.body)
+                                    .foregroundColor(.primary)
+                                Text(msg.createdAt.formatted(.dateTime.hour().minute()))
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(isMine ? TelegramPalette.outgoingBubble(isDark: isDark) : TelegramPalette.card(isDark: isDark))
+                            )
+                            .frame(maxWidth: .infinity, alignment: isMine ? .trailing : .leading)
+                        }
+                    }
+                }
+                .padding(12)
+            }
+
+            if viewModel.isCurrentUserAdmin {
+                HStack(spacing: 8) {
+                    TextField("Broadcast message...", text: $chatDraft)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .background(
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .fill(TelegramPalette.secondary(isDark: isDark))
+                        )
+
+                    Button {
+                        let text = chatDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !text.isEmpty else { return }
+                        chatDraft = ""
+                        Task { await viewModel.sendMessage(text) }
+                    } label: {
+                        Image(systemName: "paperplane.fill")
+                            .foregroundColor(.white)
+                            .padding(10)
+                            .background(Circle().fill(TelegramPalette.accent(isDark: isDark)))
+                    }
+                    .disabled(chatDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(TelegramPalette.card(isDark: isDark))
+            } else {
+                Text("Read-only channel • Only admins can send messages")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(TelegramPalette.card(isDark: isDark))
             }
         }
     }
+
+    // MARK: - Sheets
+
+    private func teamInfoSheet(team: Team) -> some View {
+        NavigationStack {
+            List {
+                Section("Team") {
+                    HStack {
+                        Spacer()
+                        teamAvatar(team: team, size: 84)
+                        Spacer()
+                    }
+                    .listRowBackground(Color.clear)
+
+                    LabeledContent("Name", value: team.name)
+                    LabeledContent("Bio", value: team.bio.isEmpty ? "Beat Team" : team.bio)
+                    LabeledContent("Invite Code", value: team.inviteCode)
+                }
+            }
+            .navigationTitle("Team Info")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { showingTeamInfoSheet = false }
+                }
+            }
+        }
+        .preferredColorScheme(isDark ? .dark : .light)
+    }
+
+    private var rankAssignmentSheet: some View {
+        NavigationStack {
+            Form {
+                if let member = rankMember {
+                    Section("Member") {
+                        Text(member.displayName).font(.headline)
+                        Text("@\(member.username)").foregroundColor(.secondary)
+                    }
+                    Section("Custom Rank") {
+                        TextField(L10n.setRankTitle, text: $rankTitle)
+                        TextField(L10n.setRankColor, text: $rankColorHex)
+                    }
+                }
+            }
+            .navigationTitle(L10n.setRank)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.cancel) { closeRankSheet() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.setRankButton) {
+                        guard let member = rankMember, !rankTitle.isEmpty else { return }
+                        Task {
+                            await viewModel.setRank(for: member.id, title: rankTitle, colorHex: rankColorHex)
+                            closeRankSheet()
+                        }
+                    }
+                    .disabled(rankTitle.isEmpty)
+                }
+            }
+        }
+        .preferredColorScheme(isDark ? .dark : .light)
+    }
+
+    private var announcementSheet: some View {
+        NavigationStack {
+            Form {
+                Section("Announcement") {
+                    TextField("Title", text: $announcementTitle)
+                    TextField("Message", text: $announcementMessage, axis: .vertical)
+                        .lineLimit(3...6)
+                }
+            }
+            .navigationTitle(L10n.announcementsAdmin)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.cancel) { showingAnnouncementSheet = false }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Post") {
+                        let title = announcementTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let message = announcementMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !title.isEmpty, !message.isEmpty else { return }
+                        Task {
+                            await viewModel.postAnnouncement(title: title, message: message)
+                            announcementTitle = ""
+                            announcementMessage = ""
+                            showingAnnouncementSheet = false
+                        }
+                    }
+                    .disabled(announcementTitle.isEmpty || announcementMessage.isEmpty)
+                }
+            }
+        }
+        .preferredColorScheme(isDark ? .dark : .light)
+    }
+
+    private func teamAvatar(team: Team, size: CGFloat) -> some View {
+        Group {
+            if let urlString = team.profileImageURL, let url = URL(string: urlString) {
+                AsyncImage(url: url) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: {
+                    avatarFallback(letter: String(team.name.prefix(1)), size: size)
+                }
+            } else {
+                avatarFallback(letter: String(team.name.prefix(1)), size: size)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(Circle())
+    }
+
+    private func avatarFallback(letter: String, size: CGFloat) -> some View {
+        Circle()
+            .fill(TelegramPalette.accent(isDark: isDark).opacity(0.18))
+            .frame(width: size, height: size)
+            .overlay(
+                Text(letter.uppercased())
+                    .font(.system(size: size * 0.38, weight: .bold))
+                    .foregroundColor(TelegramPalette.accent(isDark: isDark))
+            )
+    }
+
+    private func closeRankSheet() {
+        showingRankSheet = false
+        rankMember = nil
+        rankTitle = ""
+        rankColorHex = "#0088CC"
+    }
 }
+
+// MARK: - Supporting Views
 
 struct SectionHeader: View {
     let title: String
     var body: some View {
         HStack {
-            Text(title).font(Font.Vedad.headline).fontWeight(.semibold)
+            Text(title)
+                .font(.footnote.weight(.semibold))
+                .foregroundColor(.secondary)
             Spacer()
         }
-        .padding(.horizontal, VedadSpacing.md)
-        .padding(.top, VedadSpacing.sm)
+        .padding(.horizontal, 14)
     }
 }
 
@@ -180,93 +561,136 @@ struct EmptyState: View {
     let title: String
     let subtitle: String
     var body: some View {
-        VStack(spacing: VedadSpacing.md) {
-            Image(systemName: icon).font(.system(size: 40)).foregroundStyle(.tertiary)
-            Text(title).font(Font.Vedad.subheadline).fontWeight(.medium)
-            Text(subtitle).font(Font.Vedad.caption2).foregroundColor(.secondary).multilineTextAlignment(.center)
+        VStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 32))
+                .foregroundColor(.secondary)
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+            Text(subtitle)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
         }
-        .padding(VedadSpacing.lg)
+        .padding(20)
         .frame(maxWidth: .infinity)
-        .background(Color.secondaryBackground)
-        .cornerRadius(VedadRadius.lg)
-        .padding(.horizontal, VedadSpacing.md)
     }
 }
 
 struct AnnouncementRow: View {
     let announcement: Announcement
+    var isDark: Bool = true
     var body: some View {
-        VStack(alignment: .leading, spacing: VedadSpacing.xs) {
-            Text(announcement.title).font(Font.Vedad.subheadline).fontWeight(.semibold)
-            Text(announcement.message).font(Font.Vedad.body).foregroundColor(.primary)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(announcement.title).font(.subheadline.weight(.semibold))
+            Text(announcement.message).font(.body).foregroundColor(.primary)
             HStack {
-                Text(announcement.postedBy).font(Font.Vedad.caption2).foregroundColor(.secondary)
+                Text(announcement.postedBy).font(.caption).foregroundColor(.secondary)
                 Spacer()
-                Text(announcement.createdAt.formatted(.dateTime.hour().minute())).font(Font.Vedad.caption2).foregroundStyle(.tertiary)
+                Text(announcement.createdAt.formatted(.dateTime.hour().minute()))
+                    .font(.caption)
+                    .foregroundColor(.secondary)
             }
         }
-        .padding(VedadSpacing.md)
-        .background(Color.secondaryBackground)
-        .cornerRadius(VedadRadius.md)
-        .padding(.horizontal, VedadSpacing.md)
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(TelegramPalette.card(isDark: isDark))
+        )
+        .padding(.horizontal, 12)
     }
 }
 
 struct RankRow: View {
     let rank: Rank
+    var isDark: Bool = true
     var body: some View {
-        HStack(spacing: VedadSpacing.md) {
+        HStack(spacing: 10) {
             RankBadge(rank: rank.title, colorHex: rank.colorHex)
-            Text(rank.title).font(Font.Vedad.subheadline).fontWeight(.medium)
+            Text(rank.title).font(.subheadline.weight(.medium))
             Spacer()
-            Image(systemName: "chevron.right").font(Font.Vedad.caption2).foregroundStyle(.tertiary)
         }
-        .padding(VedadSpacing.md)
-        .background(Color.secondaryBackground)
-        .cornerRadius(VedadRadius.md)
-        .padding(.horizontal, VedadSpacing.md)
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(TelegramPalette.card(isDark: isDark))
+        )
+        .padding(.horizontal, 12)
     }
 }
 
 struct MemberRow: View {
     let member: User
-    @EnvironmentObject var viewModel: AuthViewModel
+    var isDark: Bool = true
+    var canManageAdmin: Bool = false
     var onBanUnban: (() -> Void)?
     var onSetRank: (() -> Void)?
+    var onToggleAdmin: (() -> Void)?
+
     var body: some View {
-        HStack(spacing: VedadSpacing.md) {
-            Circle().fill(Color.secondaryBackground).frame(width: 44, height: 44)
-                .overlay(Text(String(member.displayName.prefix(1))).font(.headline).foregroundColor(.brandPrimary))
-            VStack(alignment: .leading, spacing: VedadSpacing.xs) {
-                HStack(spacing: VedadSpacing.xs) {
-                    Text(member.displayName).font(Font.Vedad.subheadline).fontWeight(.semibold)
-                    if member.isPremium { PremiumBadge() }
-                    if member.isBanned { Text(L10n.bannedLabel).font(Font.Vedad.caption2).fontWeight(.bold).foregroundColor(.error) }
+        HStack(spacing: 12) {
+            Circle()
+                .fill(TelegramPalette.accent(isDark: isDark).opacity(0.16))
+                .frame(width: 44, height: 44)
+                .overlay(
+                    Text(String(member.displayName.prefix(1)).uppercased())
+                        .font(.headline)
+                        .foregroundColor(TelegramPalette.accent(isDark: isDark))
+                )
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 5) {
+                    Text(member.displayName)
+                        .font(.subheadline.weight(.semibold))
+                    if member.isVerified || member.isPremium {
+                        Image(systemName: "checkmark.seal.fill")
+                            .font(.caption)
+                            .foregroundColor(TelegramPalette.accent(isDark: isDark))
+                    }
+                    if member.isBanned {
+                        Text(L10n.bannedLabel)
+                            .font(.caption2.weight(.bold))
+                            .foregroundColor(.red)
+                    }
                 }
-                if let rank = member.rank {
-                    RankBadge(rank: rank, colorHex: member.rankColorHex)
+
+                HStack(spacing: 6) {
+                    Text("@\(member.username)")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                    if let rank = member.rank, !rank.isEmpty {
+                        RankBadge(rank: rank, colorHex: member.rankColorHex)
+                    }
                 }
             }
+
             Spacer()
-            if let onBanUnban {
-                Button(member.isBanned ? L10n.unbanLabel : L10n.banLabel) {
-                    onBanUnban()
+
+            Menu {
+                if let onSetRank {
+                    Button(L10n.setRank, action: onSetRank)
                 }
-                .font(Font.Vedad.caption2).fontWeight(.semibold)
-                .foregroundColor(member.isBanned ? Color.brandPrimary : Color.error)
-            }
-            if let onSetRank {
-                Button(L10n.setRank) {
-                    onSetRank()
+                if canManageAdmin, let onToggleAdmin {
+                    let isAdmin = member.role == .admin || member.role == .superAdmin
+                    Button(isAdmin ? "Demote Admin" : "Make Admin", action: onToggleAdmin)
                 }
-                .font(Font.Vedad.caption2).fontWeight(.semibold)
-                .foregroundColor(Color.brandPrimary)
+                if let onBanUnban {
+                    Button(role: .destructive, action: onBanUnban) {
+                        Text(member.isBanned ? L10n.unbanLabel : L10n.banLabel)
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .foregroundColor(.secondary)
             }
         }
-        .padding(VedadSpacing.md)
-        .background(Color.secondaryBackground)
-        .cornerRadius(VedadRadius.md)
-        .padding(.horizontal, VedadSpacing.md)
-        .opacity(member.isBanned ? 0.5 : 1)
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(TelegramPalette.card(isDark: isDark))
+        )
+        .padding(.horizontal, 12)
+        .opacity(member.isBanned ? 0.55 : 1)
     }
 }
