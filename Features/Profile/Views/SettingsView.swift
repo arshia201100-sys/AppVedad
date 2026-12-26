@@ -9,12 +9,15 @@ struct SettingsView: View {
     @EnvironmentObject var viewModel: AuthViewModel
 
     @State private var notificationsEnabled = true
-    @State private var profileColor = "#00E5FF"
+    @State private var profileColor = "#FFFFFF"
     @State private var selectedLanguage = "fa"
+    @State private var savedText: String?
+
+    private var isDark: Bool { viewModel.isDarkMode }
 
     var body: some View {
         ZStack {
-            LiquidGlassBackdrop()
+            LiquidGlassBackdrop(isDark: isDark)
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 16) {
@@ -27,45 +30,61 @@ struct SettingsView: View {
                                 Text("Back")
                             }
                             .font(.subheadline.weight(.semibold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .liquidGlass(cornerRadius: 12, kind: .interactive)
+                            .foregroundColor(.primary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 9)
+                            .liquidGlass(cornerRadius: 999, kind: .interactive, isDark: isDark)
                         }
+                        .buttonStyle(.plain)
+
                         Spacer()
-                        Text("Settings").font(.headline.bold()).foregroundColor(.white)
+                        Text("Settings").font(.headline.bold()).foregroundColor(.primary)
                         Spacer()
-                        Color.clear.frame(width: 64, height: 32)
+                        Color.clear.frame(width: 72, height: 32)
                     }
 
                     VStack(spacing: 14) {
                         Toggle("Notifications", isOn: $notificationsEnabled)
-                            .foregroundColor(.white)
+                            .foregroundColor(.primary)
 
                         Toggle("Dark Mode", isOn: Binding(
                             get: { viewModel.isDarkMode },
-                            set: { _ in viewModel.toggleDarkMode() }
+                            set: { newValue in
+                                if viewModel.isDarkMode != newValue {
+                                    viewModel.toggleDarkMode()
+                                }
+                            }
                         ))
-                        .foregroundColor(.white)
+                        .foregroundColor(.primary)
+
+                        if let savedText {
+                            Text(savedText)
+                                .font(.caption.monospaced())
+                                .foregroundColor(.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
 
                         Button {
-                            Task {
+                            Task { @MainActor in
                                 await viewModel.saveSettings(
                                     notifications: notificationsEnabled,
                                     profileColor: profileColor,
                                     darkMode: viewModel.isDarkMode,
                                     language: selectedLanguage
                                 )
+                                if viewModel.errorMessage == nil {
+                                    savedText = "Settings saved"
+                                }
                             }
                         } label: {
                             Text("Save Settings")
                                 .font(.headline.bold())
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 14)
-                                .background(Color.cyan.opacity(0.9))
-                                .foregroundColor(.black)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .background(Capsule().fill(isDark ? Color.white : Color.black))
+                                .foregroundColor(isDark ? .black : .white)
                         }
+                        .buttonStyle(.plain)
 
                         Button(role: .destructive) {
                             viewModel.logout()
@@ -74,16 +93,74 @@ struct SettingsView: View {
                                 .font(.headline.bold())
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 13)
-                                .liquidGlass(cornerRadius: 14, kind: .clear, tint: .red)
-                                .foregroundColor(.red)
+                                .liquidGlass(cornerRadius: 999, kind: .clear, isDark: isDark)
+                                .foregroundColor(.primary)
                         }
+                        .buttonStyle(.plain)
                     }
                     .padding(18)
-                    .liquidGlass(cornerRadius: 22, kind: .regular, tint: .cyan)
+                    .liquidGlass(cornerRadius: 24, kind: .regular, isDark: isDark)
+
+                    if viewModel.isCurrentUserAdmin {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("Join Requests (\(viewModel.pendingRequests.count))")
+                                .font(.headline.bold())
+                                .foregroundColor(.primary)
+
+                            if viewModel.pendingRequests.isEmpty {
+                                Text("No pending requests.")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            } else {
+                                ForEach(viewModel.pendingRequests) { reqUser in
+                                    let reqId = reqUser.id
+                                    HStack(spacing: 10) {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(reqUser.displayName)
+                                                .font(.subheadline.weight(.semibold))
+                                                .foregroundColor(.primary)
+                                            Text("@\(reqUser.username)")
+                                                .font(.caption)
+                                                .foregroundColor(.secondary)
+                                        }
+                                        Spacer()
+                                        Button("Approve") {
+                                            Task { @MainActor in
+                                                await viewModel.approveRequest(userId: reqId)
+                                            }
+                                        }
+                                        .font(.caption.bold())
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 7)
+                                        .background(Capsule().fill(isDark ? Color.white : Color.black))
+                                        .foregroundColor(isDark ? .black : .white)
+
+                                        Button("Reject") {
+                                            Task { @MainActor in
+                                                await viewModel.rejectRequest(userId: reqId)
+                                            }
+                                        }
+                                        .font(.caption.bold())
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 7)
+                                        .liquidGlass(cornerRadius: 999, kind: .clear, isDark: isDark)
+                                        .foregroundColor(.primary)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(18)
+                        .liquidGlass(cornerRadius: 24, kind: .regular, isDark: isDark)
+                    }
                 }
                 .padding(18)
             }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(isDark ? .dark : .light)
+        .task {
+            if viewModel.isCurrentUserAdmin {
+                await viewModel.fetchPendingRequests()
+            }
+        }
     }
 }
