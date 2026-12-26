@@ -20,9 +20,6 @@ struct LoginHubView: View {
     @State private var localMessage: String?
 
     private var isDark: Bool { viewModel.isDarkMode }
-    private var tgBlue: Color {
-        isDark ? Color(red: 0.39, green: 0.71, blue: 0.96) : Color(red: 0.00, green: 0.53, blue: 0.80)
-    }
 
     var body: some View {
         ZStack {
@@ -36,22 +33,23 @@ struct LoginHubView: View {
                             viewModel.toggleDarkMode()
                         } label: {
                             Image(systemName: isDark ? "sun.max.fill" : "moon.fill")
-                                .foregroundColor(tgBlue)
-                                .padding(10)
-                                .liquidGlass(cornerRadius: 12, kind: .interactive, tint: tgBlue, isDark: isDark)
+                                .foregroundColor(.primary)
+                                .padding(11)
+                                .liquidGlass(cornerRadius: 999, kind: .interactive, isDark: isDark)
                         }
+                        .buttonStyle(.plain)
                     }
                     .padding(.top, 8)
 
-                    // هدر مینیمال شبیه تلگرام
                     VStack(spacing: 10) {
                         ZStack {
                             Circle()
-                                .fill(tgBlue.opacity(0.15))
-                                .frame(width: 84, height: 84)
+                                .fill(.ultraThinMaterial)
+                                .frame(width: 82, height: 82)
+                                .overlay(Circle().stroke(Color.primary.opacity(0.15), lineWidth: 1))
                             Image(systemName: "paperplane.fill")
-                                .font(.system(size: 34, weight: .semibold))
-                                .foregroundColor(tgBlue)
+                                .font(.system(size: 32, weight: .semibold))
+                                .foregroundColor(.primary)
                         }
 
                         Text("Vedad Team")
@@ -64,33 +62,31 @@ struct LoginHubView: View {
                             .multilineTextAlignment(.center)
                     }
 
-                    // سوییچ تب
+                    // سوییچ تب سیاه‌وسفید شیشه‌ای
                     HStack(spacing: 4) {
                         ForEach(LoginTab.allCases, id: \.self) { tab in
                             let active = selectedTab == tab
                             Button {
-                                withAnimation(.easeInOut(duration: 0.16)) {
+                                withAnimation(.snappy(duration: 0.2)) {
                                     selectedTab = tab
                                     localMessage = nil
                                 }
                             } label: {
                                 Text(tab.rawValue)
-                                    .font(.subheadline.weight(active ? .semibold : .medium))
-                                    .foregroundColor(active ? .white : .secondary)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundColor(active ? (isDark ? .black : .white) : .primary.opacity(0.75))
                                     .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 9)
+                                    .padding(.vertical, 10)
                                     .background(
-                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                            .fill(active ? tgBlue : Color.clear)
+                                        Capsule().fill(active ? (isDark ? Color.white : Color.black) : Color.clear)
                                     )
                             }
                             .buttonStyle(.plain)
                         }
                     }
-                    .padding(3)
-                    .liquidGlass(cornerRadius: 13, kind: .clear, tint: tgBlue, isDark: isDark)
+                    .padding(4)
+                    .liquidGlass(cornerRadius: 999, kind: .clear, isDark: isDark)
 
-                    // فرم تب فعال
                     VStack(spacing: 14) {
                         if selectedTab == .member {
                             VStack(alignment: .leading, spacing: 6) {
@@ -100,12 +96,12 @@ struct LoginHubView: View {
                                 TextField("org12-ZXVedadx", text: $inviteCode)
                                     .textInputAutocapitalization(.never)
                                     .autocorrectionDisabled()
-                                    .padding(12)
-                                    .liquidGlass(cornerRadius: 12, kind: .interactive, tint: tgBlue, isDark: isDark)
+                                    .padding(13)
+                                    .liquidGlass(cornerRadius: 14, kind: .interactive, isDark: isDark)
                             }
 
                             Button {
-                                Task {
+                                Task { @MainActor in
                                     localMessage = nil
                                     let ok = await viewModel.validateTeamCode(inviteCode)
                                     if ok {
@@ -116,7 +112,7 @@ struct LoginHubView: View {
                                     }
                                 }
                             } label: {
-                                actionButtonLabel(title: "Continue")
+                                monoActionButton(title: "Continue")
                             }
                             .disabled(viewModel.isLoading || inviteCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         } else {
@@ -127,8 +123,8 @@ struct LoginHubView: View {
                                 TextField("tikce", text: $ownerUsername)
                                     .textInputAutocapitalization(.never)
                                     .autocorrectionDisabled()
-                                    .padding(12)
-                                    .liquidGlass(cornerRadius: 12, kind: .interactive, tint: tgBlue, isDark: isDark)
+                                    .padding(13)
+                                    .liquidGlass(cornerRadius: 14, kind: .interactive, isDark: isDark)
                             }
 
                             VStack(alignment: .leading, spacing: 6) {
@@ -136,12 +132,12 @@ struct LoginHubView: View {
                                     .font(.caption.weight(.medium))
                                     .foregroundColor(.secondary)
                                 SecureField("Password", text: $ownerPassword)
-                                    .padding(12)
-                                    .liquidGlass(cornerRadius: 12, kind: .interactive, tint: tgBlue, isDark: isDark)
+                                    .padding(13)
+                                    .liquidGlass(cornerRadius: 14, kind: .interactive, isDark: isDark)
                             }
 
                             Button {
-                                Task {
+                                Task { @MainActor in
                                     localMessage = nil
                                     await viewModel.login(username: ownerUsername, password: ownerPassword)
                                     if let err = viewModel.errorMessage {
@@ -149,21 +145,21 @@ struct LoginHubView: View {
                                     }
                                 }
                             } label: {
-                                actionButtonLabel(title: "Sign In")
+                                monoActionButton(title: "Sign In")
                             }
                             .disabled(viewModel.isLoading || ownerUsername.isEmpty || ownerPassword.isEmpty)
                         }
                     }
                     .padding(16)
-                    .liquidGlass(cornerRadius: 18, kind: .regular, tint: tgBlue, isDark: isDark)
+                    .liquidGlass(cornerRadius: 22, kind: .regular, isDark: isDark)
 
                     if let msg = localMessage ?? viewModel.errorMessage, !msg.isEmpty {
                         Text(msg)
                             .font(.footnote)
-                            .foregroundColor(.red)
+                            .foregroundColor(isDark ? .white : .black)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(12)
-                            .liquidGlass(cornerRadius: 12, kind: .clear, tint: .red, isDark: isDark)
+                            .liquidGlass(cornerRadius: 14, kind: .clear, isDark: isDark)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -173,20 +169,17 @@ struct LoginHubView: View {
         .preferredColorScheme(isDark ? .dark : .light)
     }
 
-    private func actionButtonLabel(title: String) -> some View {
+    private func monoActionButton(title: String) -> some View {
         HStack(spacing: 8) {
             if viewModel.isLoading {
-                ProgressView().tint(.white)
+                ProgressView().tint(isDark ? .black : .white)
             }
             Text(title)
                 .font(.headline.weight(.semibold))
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 14)
-        .background(
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .fill(tgBlue)
-        )
-        .foregroundColor(.white)
+        .background(Capsule().fill(isDark ? Color.white : Color.black))
+        .foregroundColor(isDark ? .black : .white)
     }
 }
