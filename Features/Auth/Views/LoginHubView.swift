@@ -5,156 +5,188 @@
 
 import SwiftUI
 
+private enum LoginTab: String, CaseIterable {
+    case member = "Invite Code"
+    case owner = "Owner Login"
+}
+
 struct LoginHubView: View {
-    enum LoginTab: String, CaseIterable {
-        case owner = "Owner"
-        case member = "Member"
-    }
-
     @EnvironmentObject var viewModel: AuthViewModel
-    @State private var selectedTab: LoginTab = .owner
 
-    // Owner (`tikce`)
+    @State private var selectedTab: LoginTab = .member
+    @State private var inviteCode: String = "org12-ZXVedadx"
     @State private var ownerUsername: String = "tikce"
     @State private var ownerPassword: String = ""
+    @State private var localMessage: String?
 
-    // Member (Invite code flow)
-    @State private var inviteCode: String = "org12-ZXVedadx"
-    @State private var isValidating = false
+    private var isDark: Bool { viewModel.isDarkMode }
+    private var tgBlue: Color {
+        isDark ? Color(red: 0.39, green: 0.71, blue: 0.96) : Color(red: 0.00, green: 0.53, blue: 0.80)
+    }
 
     var body: some View {
         ZStack {
-            LiquidGlassBackdrop()
+            LiquidGlassBackdrop(isDark: isDark)
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 18) {
-                    VStack(spacing: 6) {
-                        Text("Vedad Team")
-                            .font(.system(size: 30, weight: .bold, design: .rounded))
-                            .foregroundColor(.white)
-                        Text("انتخاب نوع ورود")
-                            .font(.subheadline)
-                            .foregroundColor(.white.opacity(0.68))
-                    }
-                    .padding(.top, 28)
-
-                    Picker("Login Mode", selection: $selectedTab) {
-                        ForEach(LoginTab.allCases, id: \.self) { tab in
-                            Text(tab.rawValue).tag(tab)
+                    HStack {
+                        Spacer()
+                        Button {
+                            viewModel.toggleDarkMode()
+                        } label: {
+                            Image(systemName: isDark ? "sun.max.fill" : "moon.fill")
+                                .foregroundColor(tgBlue)
+                                .padding(10)
+                                .liquidGlass(cornerRadius: 12, kind: .interactive, tint: tgBlue, isDark: isDark)
                         }
                     }
-                    .pickerStyle(.segmented)
-                    .padding(6)
-                    .liquidGlass(cornerRadius: 16, kind: .regular, tint: .cyan)
+                    .padding(.top, 8)
 
-                    if selectedTab == .owner {
-                        ownerCard
-                    } else {
-                        memberCard
+                    // هدر مینیمال شبیه تلگرام
+                    VStack(spacing: 10) {
+                        ZStack {
+                            Circle()
+                                .fill(tgBlue.opacity(0.15))
+                                .frame(width: 84, height: 84)
+                            Image(systemName: "paperplane.fill")
+                                .font(.system(size: 34, weight: .semibold))
+                                .foregroundColor(tgBlue)
+                        }
+
+                        Text("Vedad Team")
+                            .font(.system(size: 26, weight: .bold, design: .rounded))
+                            .foregroundColor(.primary)
+
+                        Text("Sign in with your team invite code or owner credentials")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                            .multilineTextAlignment(.center)
                     }
 
-                    if let error = viewModel.errorMessage {
-                        Text(error)
-                            .font(.caption.monospaced())
-                            .foregroundColor(.red.opacity(0.95))
+                    // سوییچ تب
+                    HStack(spacing: 4) {
+                        ForEach(LoginTab.allCases, id: \.self) { tab in
+                            let active = selectedTab == tab
+                            Button {
+                                withAnimation(.easeInOut(duration: 0.16)) {
+                                    selectedTab = tab
+                                    localMessage = nil
+                                }
+                            } label: {
+                                Text(tab.rawValue)
+                                    .font(.subheadline.weight(active ? .semibold : .medium))
+                                    .foregroundColor(active ? .white : .secondary)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 9)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .fill(active ? tgBlue : Color.clear)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(3)
+                    .liquidGlass(cornerRadius: 13, kind: .clear, tint: tgBlue, isDark: isDark)
+
+                    // فرم تب فعال
+                    VStack(spacing: 14) {
+                        if selectedTab == .member {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("Team Invite Code")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundColor(.secondary)
+                                TextField("org12-ZXVedadx", text: $inviteCode)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .padding(12)
+                                    .liquidGlass(cornerRadius: 12, kind: .interactive, tint: tgBlue, isDark: isDark)
+                            }
+
+                            Button {
+                                Task {
+                                    localMessage = nil
+                                    let ok = await viewModel.validateTeamCode(inviteCode)
+                                    if ok {
+                                        viewModel.setTeam(by: inviteCode)
+                                        viewModel.screen = .profileSetup
+                                    } else {
+                                        localMessage = viewModel.errorMessage ?? "Invalid team invite code"
+                                    }
+                                }
+                            } label: {
+                                actionButtonLabel(title: "Continue")
+                            }
+                            .disabled(viewModel.isLoading || inviteCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        } else {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("Username")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundColor(.secondary)
+                                TextField("tikce", text: $ownerUsername)
+                                    .textInputAutocapitalization(.never)
+                                    .autocorrectionDisabled()
+                                    .padding(12)
+                                    .liquidGlass(cornerRadius: 12, kind: .interactive, tint: tgBlue, isDark: isDark)
+                            }
+
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("Password")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundColor(.secondary)
+                                SecureField("Password", text: $ownerPassword)
+                                    .padding(12)
+                                    .liquidGlass(cornerRadius: 12, kind: .interactive, tint: tgBlue, isDark: isDark)
+                            }
+
+                            Button {
+                                Task {
+                                    localMessage = nil
+                                    await viewModel.login(username: ownerUsername, password: ownerPassword)
+                                    if let err = viewModel.errorMessage {
+                                        localMessage = err
+                                    }
+                                }
+                            } label: {
+                                actionButtonLabel(title: "Sign In")
+                            }
+                            .disabled(viewModel.isLoading || ownerUsername.isEmpty || ownerPassword.isEmpty)
+                        }
+                    }
+                    .padding(16)
+                    .liquidGlass(cornerRadius: 18, kind: .regular, tint: tgBlue, isDark: isDark)
+
+                    if let msg = localMessage ?? viewModel.errorMessage, !msg.isEmpty {
+                        Text(msg)
+                            .font(.footnote)
+                            .foregroundColor(.red)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(12)
-                            .liquidGlass(cornerRadius: 14, kind: .clear, tint: .red)
+                            .liquidGlass(cornerRadius: 12, kind: .clear, tint: .red, isDark: isDark)
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.bottom, 32)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 28)
             }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(isDark ? .dark : .light)
     }
 
-    private var ownerCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Label("Owner Login", systemImage: "crown.fill")
-                    .font(.headline.bold())
-                    .foregroundColor(.cyan)
-                Spacer()
-                Text("tikce")
-                    .font(.caption.monospaced())
-                    .foregroundColor(.white.opacity(0.75))
+    private func actionButtonLabel(title: String) -> some View {
+        HStack(spacing: 8) {
+            if viewModel.isLoading {
+                ProgressView().tint(.white)
             }
-
-            TextField("Owner Username", text: $ownerUsername)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .padding(14)
-                .liquidGlass(cornerRadius: 14, kind: .clear)
-                .foregroundColor(.white)
-
-            SecureField("Password", text: $ownerPassword)
-                .padding(14)
-                .liquidGlass(cornerRadius: 14, kind: .clear)
-                .foregroundColor(.white)
-
-            Button {
-                let u = ownerUsername.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                guard !u.isEmpty, !ownerPassword.isEmpty else { return }
-                Task {
-                    await viewModel.login(username: u, password: ownerPassword)
-                }
-            } label: {
-                HStack {
-                    if viewModel.isLoading { ProgressView().tint(.black) }
-                    Text(viewModel.isLoading ? "Signing in..." : "Enter as Owner")
-                        .font(.headline.bold())
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 15)
-                .background(Color.cyan.opacity(0.92))
-                .foregroundColor(.black)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            }
-            .disabled(viewModel.isLoading || ownerPassword.isEmpty)
+            Text(title)
+                .font(.headline.weight(.semibold))
         }
-        .padding(20)
-        .liquidGlass(cornerRadius: 24, kind: .regular, tint: .cyan)
-    }
-
-    private var memberCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Label("Member Invite", systemImage: "person.2.fill")
-                .font(.headline.bold())
-                .foregroundColor(.blue)
-
-            TextField("Team Invite Code", text: $inviteCode)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .padding(14)
-                .liquidGlass(cornerRadius: 14, kind: .clear)
-                .foregroundColor(.white)
-
-            Button {
-                isValidating = true
-                Task {
-                    let ok = await viewModel.validateTeamCode(inviteCode)
-                    isValidating = false
-                    if ok {
-                        viewModel.setTeam(by: inviteCode)
-                        viewModel.screen = .profileSetup
-                    }
-                }
-            } label: {
-                HStack {
-                    if isValidating { ProgressView().tint(.white) }
-                    Text(isValidating ? "Checking..." : "Continue as Member")
-                        .font(.headline.bold())
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 15)
-                .background(Color.blue.opacity(0.85))
-                .foregroundColor(.white)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-            }
-            .disabled(isValidating || inviteCode.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        }
-        .padding(20)
-        .liquidGlass(cornerRadius: 24, kind: .regular, tint: .blue)
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 14)
+        .background(
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .fill(tgBlue)
+        )
+        .foregroundColor(.white)
     }
 }
