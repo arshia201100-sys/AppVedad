@@ -33,7 +33,6 @@ struct TeamView: View {
     @State private var announcementTitle = ""
     @State private var announcementMessage = ""
 
-    // Chat + Photo Picker
     @State private var chatDraft = ""
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var pendingPhotoData: Data?
@@ -101,200 +100,181 @@ struct TeamView: View {
     @ViewBuilder
     private var photoSelectionObserver: some View {
         if #available(iOS 17.0, *) {
-            Color.clear
-                .frame(width: 0, height: 0)
-                .onChange(of: selectedPhotoItem) { _, newItem in
-                    loadSelectedPhoto(newItem)
-                }
+            Color.clear.frame(width: 0, height: 0).onChange(of: selectedPhotoItem) { _, newItem in
+                loadSelectedPhoto(newItem)
+            }
         } else {
-            Color.clear
-                .frame(width: 0, height: 0)
-                .onChange(of: selectedPhotoItem) { newItem in
-                    loadSelectedPhoto(newItem)
-                }
+            Color.clear.frame(width: 0, height: 0).onChange(of: selectedPhotoItem) { newItem in
+                loadSelectedPhoto(newItem)
+            }
         }
     }
 
     private func loadSelectedPhoto(_ item: PhotosPickerItem?) {
         guard let item else { return }
         Task { @MainActor in
-            if let data = try? await item.loadTransferable(type: Data.self),
-               let img = UIImage(data: data) {
+            if let data = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: data) {
                 pendingPhotoData = data
                 pendingPhotoPreview = img
             }
         }
     }
 
-    // MARK: - Top Bars & Dock
-
     private func chatTopCapsuleBar(team: Team) -> some View {
-        HStack(spacing: 10) {
-            Button {
-                viewModel.screen = .lobby
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "chevron.left").font(.subheadline.weight(.semibold))
-                    Text("\(viewModel.messages.count)")
-                        .font(.caption.weight(.bold))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(isDark ? Color.white : Color.black))
-                        .foregroundColor(isDark ? .black : .white)
-                }
-                .foregroundColor(.primary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .liquidGlass(cornerRadius: 999, kind: .interactive, isDark: isDark)
-            }
-            .buttonStyle(.plain)
-
-            Button { showingTeamInfoSheet = true } label: {
-                VStack(spacing: 1) {
-                    Text(team.name)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundColor(.primary)
-                        .lineLimit(1)
-                    Text("\(max(viewModel.members.count, team.memberIds.count)) members • Open chat")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .liquidGlass(cornerRadius: 999, kind: .clear, isDark: isDark)
-            }
-            .buttonStyle(.plain)
-
-            Button { viewModel.screen = .userProfile } label: {
-                avatarCircle(title: team.name, size: 38)
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    private func teamHeaderGlass(team: Team) -> some View {
-        HStack(spacing: 10) {
-            Button { viewModel.screen = .lobby } label: {
-                Image(systemName: "chevron.left")
-                    .font(.headline)
-                    .foregroundColor(.primary)
-                    .padding(11)
-                    .liquidGlass(cornerRadius: 999, kind: .interactive, isDark: isDark)
-            }
-            .buttonStyle(.plain)
-
-            Button { showingTeamInfoSheet = true } label: {
-                HStack(spacing: 12) {
-                    avatarCircle(title: team.name, size: 48)
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 5) {
-                            Text(team.name).font(.headline.weight(.semibold)).foregroundColor(.primary)
-                            if viewModel.isSuperAdmin {
-                                Image(systemName: "checkmark.seal.fill").font(.caption).foregroundColor(.primary)
-                            }
-                        }
-                        Text(team.bio.isEmpty ? "Beat Team" : team.bio)
-                            .font(.caption).foregroundColor(.secondary).lineLimit(1)
-                    }
-                    Spacer()
-                    Image(systemName: "info.circle").foregroundColor(.secondary)
-                }
-                .padding(10)
-                .liquidGlass(cornerRadius: 20, kind: .regular, isDark: isDark)
-            }
-            .buttonStyle(.plain)
-
-            Button { viewModel.screen = .userProfile } label: {
-                Image(systemName: "person.crop.circle")
-                    .font(.title3)
-                    .foregroundColor(.primary)
-                    .padding(11)
-                    .liquidGlass(cornerRadius: 999, kind: .interactive, isDark: isDark)
-            }
-            .buttonStyle(.plain)
-        }
-    }
-
-    private var floatingGlassDock: some View {
-        HStack(spacing: 6) {
-            ForEach(TeamTab.allCases, id: \.self) { tab in
-                let isSelected = selectedTab == tab
-                let badgeCount: Int = {
-                    switch tab {
-                    case .members: return viewModel.members.count
-                    case .announcements: return viewModel.announcements.count
-                    case .chat: return viewModel.messages.count
-                    }
-                }()
-
-                Button {
-                    withAnimation(.easeInOut(duration: 0.18)) { selectedTab = tab }
-                } label: {
+        NativeGlassContainer(spacing: 10) {
+            HStack(spacing: 10) {
+                Button { viewModel.screen = .lobby } label: {
                     HStack(spacing: 6) {
-                        ZStack(alignment: .topTrailing) {
-                            Image(systemName: tab.icon).font(.system(size: 14, weight: .semibold))
-                            if badgeCount > 0 {
-                                Text(badgeCount > 99 ? "99+" : "\(badgeCount)")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .foregroundColor(isDark ? .black : .white)
-                                    .padding(.horizontal, 4)
-                                    .padding(.vertical, 1)
-                                    .background(Capsule().fill(isDark ? Color.white : Color.black))
-                                    .offset(x: 9, y: -6)
-                            }
-                        }
-                        Text(tab.rawValue).font(.caption.weight(.semibold)).lineLimit(1)
+                        Image(systemName: "chevron.left").font(.subheadline.weight(.semibold))
+                        Text("\(viewModel.messages.count)")
+                            .font(.caption.weight(.bold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(isDark ? Color.white : Color.black))
+                            .foregroundColor(isDark ? .black : .white)
                     }
-                    .foregroundColor(isSelected ? (isDark ? .black : .white) : .primary.opacity(0.75))
+                    .foregroundColor(.primary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    .liquidGlass(cornerRadius: 999, kind: .interactive, isDark: isDark)
+                }
+                .buttonStyle(.plain)
+
+                Button { showingTeamInfoSheet = true } label: {
+                    VStack(spacing: 1) {
+                        Text(team.name).font(.subheadline.weight(.semibold)).foregroundColor(.primary).lineLimit(1)
+                        Text("\(max(viewModel.members.count, team.memberIds.count)) members • Open chat")
+                            .font(.caption2).foregroundColor(.secondary)
+                    }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background(Capsule().fill(isSelected ? (isDark ? Color.white : Color.black) : Color.clear))
+                    .padding(.vertical, 8)
+                    .liquidGlass(cornerRadius: 999, kind: .clear, isDark: isDark)
+                }
+                .buttonStyle(.plain)
+
+                Button { viewModel.screen = .userProfile } label: {
+                    avatarCircle(title: team.name, size: 38)
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(4)
-        .liquidGlass(cornerRadius: 999, kind: .clear, isDark: isDark)
     }
 
-    // MARK: - Tabs
+    private func teamHeaderGlass(team: Team) -> some View {
+        NativeGlassContainer(spacing: 10) {
+            HStack(spacing: 10) {
+                Button { viewModel.screen = .lobby } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.headline).foregroundColor(.primary).padding(11)
+                        .liquidGlass(cornerRadius: 999, kind: .interactive, isDark: isDark)
+                }
+                .buttonStyle(.plain)
+
+                Button { showingTeamInfoSheet = true } label: {
+                    HStack(spacing: 12) {
+                        avatarCircle(title: team.name, size: 48)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 5) {
+                                Text(team.name).font(.headline.weight(.semibold)).foregroundColor(.primary)
+                                if viewModel.isSuperAdmin {
+                                    Image(systemName: "checkmark.seal.fill").font(.caption).foregroundColor(.primary)
+                                }
+                            }
+                            Text(team.bio.isEmpty ? "Beat Team" : team.bio)
+                                .font(.caption).foregroundColor(.secondary).lineLimit(1)
+                        }
+                        Spacer()
+                        Image(systemName: "info.circle").foregroundColor(.secondary)
+                    }
+                    .padding(10)
+                    .liquidGlass(cornerRadius: 20, kind: .regular, isDark: isDark)
+                }
+                .buttonStyle(.plain)
+
+                Button { viewModel.screen = .userProfile } label: {
+                    Image(systemName: "person.crop.circle")
+                        .font(.title3).foregroundColor(.primary).padding(11)
+                        .liquidGlass(cornerRadius: 999, kind: .interactive, isDark: isDark)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private var floatingGlassDock: some View {
+        NativeGlassContainer(spacing: 6) {
+            HStack(spacing: 6) {
+                ForEach(TeamTab.allCases, id: \.self) { tab in
+                    let isSelected = selectedTab == tab
+                    let badgeCount: Int = {
+                        switch tab {
+                        case .members: return viewModel.members.count
+                        case .announcements: return viewModel.announcements.count
+                        case .chat: return viewModel.messages.count
+                        }
+                    }()
+
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.18)) { selectedTab = tab }
+                    } label: {
+                        HStack(spacing: 6) {
+                            ZStack(alignment: .topTrailing) {
+                                Image(systemName: tab.icon).font(.system(size: 14, weight: .semibold))
+                                if badgeCount > 0 {
+                                    Text(badgeCount > 99 ? "99+" : "\(badgeCount)")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .foregroundColor(isDark ? .black : .white)
+                                        .padding(.horizontal, 4).padding(.vertical, 1)
+                                        .background(Capsule().fill(isDark ? Color.white : Color.black))
+                                        .offset(x: 9, y: -6)
+                                }
+                            }
+                            Text(tab.rawValue).font(.caption.weight(.semibold)).lineLimit(1)
+                        }
+                        .foregroundColor(isSelected ? (isDark ? .black : .white) : .primary.opacity(0.75))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(Capsule().fill(isSelected ? (isDark ? Color.white : Color.black) : Color.clear))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(4)
+            .liquidGlass(cornerRadius: 999, kind: .regular, isDark: isDark)
+        }
+    }
 
     private func membersTab(team: Team) -> some View {
         ScrollView {
-            LazyVStack(spacing: 10) {
-                SectionHeader(title: "\(L10n.membersList) (\(viewModel.members.count))")
+            NativeGlassContainer(spacing: 10) {
+                LazyVStack(spacing: 10) {
+                    SectionHeader(title: "\(L10n.membersList) (\(viewModel.members.count))")
+                    if viewModel.members.isEmpty {
+                        EmptyState(icon: "person.2.slash", title: L10n.membersList, subtitle: team.inviteCode)
+                    } else {
+                        ForEach(viewModel.members) { member in
+                            let memberId = member.id
+                            let isBanned = member.isBanned
+                            let isVerified = member.isVerified
+                            let isAdmin = member.role == .admin || member.role == .superAdmin
+                            let canModerate = viewModel.isCurrentUserAdmin && memberId != viewModel.currentUser?.id
+                            let canManageAdmin = viewModel.isSuperAdmin && memberId != viewModel.currentUser?.id
 
-                if viewModel.members.isEmpty {
-                    EmptyState(icon: "person.2.slash", title: L10n.membersList, subtitle: team.inviteCode)
-                } else {
-                    ForEach(viewModel.members) { member in
-                        let memberId = member.id
-                        let isBanned = member.isBanned
-                        let isVerified = member.isVerified
-                        let isAdmin = member.role == .admin || member.role == .superAdmin
-                        let canModerate = viewModel.isCurrentUserAdmin && memberId != viewModel.currentUser?.id
-                        let canManageAdmin = viewModel.isSuperAdmin && memberId != viewModel.currentUser?.id
-
-                        MemberRow(
-                            member: member,
-                            isDark: isDark,
-                            canManageAdmin: canManageAdmin,
-                            onBanUnban: canModerate ? {
-                                handleBanToggle(userId: memberId, isBanned: isBanned)
-                            } : nil,
-                            onSetRank: viewModel.isCurrentUserAdmin ? {
-                                rankMember = member
-                                rankTitle = member.rank ?? ""
-                                rankColorHex = member.rankColorHex ?? "#FFFFFF"
-                                showingRankSheet = true
-                            } : nil,
-                            onToggleAdmin: canManageAdmin ? {
-                                handleAdminToggle(userId: memberId, isAdmin: isAdmin)
-                            } : nil,
-                            onToggleVerified: viewModel.isCurrentUserAdmin ? {
-                                handleVerifiedToggle(userId: memberId, verified: !isVerified)
-                            } : nil
-                        )
+                            MemberRow(
+                                member: member,
+                                isDark: isDark,
+                                canManageAdmin: canManageAdmin,
+                                onBanUnban: canModerate ? { handleBanToggle(userId: memberId, isBanned: isBanned) } : nil,
+                                onSetRank: viewModel.isCurrentUserAdmin ? {
+                                    rankMember = member
+                                    rankTitle = member.rank ?? ""
+                                    rankColorHex = member.rankColorHex ?? "#FFFFFF"
+                                    showingRankSheet = true
+                                } : nil,
+                                onToggleAdmin: canManageAdmin ? { handleAdminToggle(userId: memberId, isAdmin: isAdmin) } : nil,
+                                onToggleVerified: viewModel.isCurrentUserAdmin ? { handleVerifiedToggle(userId: memberId, verified: !isVerified) } : nil
+                            )
+                        }
                     }
                 }
             }
@@ -305,32 +285,29 @@ struct TeamView: View {
 
     private var announcementsTab: some View {
         ScrollView {
-            LazyVStack(spacing: 10) {
-                HStack {
-                    SectionHeader(title: L10n.announcementsAdmin)
-                    if viewModel.isCurrentUserAdmin {
-                        Button("New") { showingAnnouncementSheet = true }
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundColor(.primary)
-                            .padding(.trailing, 14)
+            NativeGlassContainer(spacing: 10) {
+                LazyVStack(spacing: 10) {
+                    HStack {
+                        SectionHeader(title: L10n.announcementsAdmin)
+                        if viewModel.isCurrentUserAdmin {
+                            Button("New") { showingAnnouncementSheet = true }
+                                .font(.subheadline.weight(.semibold)).foregroundColor(.primary).padding(.trailing, 14)
+                        }
                     }
-                }
-
-                if viewModel.announcements.isEmpty {
-                    EmptyState(icon: "megaphone", title: L10n.noAnnouncements, subtitle: L10n.noAnnouncementsDesc)
-                } else {
-                    ForEach(viewModel.announcements) { ann in
-                        let annId = ann.id
-                        AnnouncementRow(announcement: ann, isDark: isDark)
-                            .contextMenu {
-                                if viewModel.isCurrentUserAdmin {
-                                    Button(role: .destructive) {
-                                        handleDeleteAnnouncement(id: annId)
-                                    } label: {
-                                        Label(L10n.deleteAnnouncement, systemImage: "trash")
+                    if viewModel.announcements.isEmpty {
+                        EmptyState(icon: "megaphone", title: L10n.noAnnouncements, subtitle: L10n.noAnnouncementsDesc)
+                    } else {
+                        ForEach(viewModel.announcements) { ann in
+                            let annId = ann.id
+                            AnnouncementRow(announcement: ann, isDark: isDark)
+                                .contextMenu {
+                                    if viewModel.isCurrentUserAdmin {
+                                        Button(role: .destructive) { handleDeleteAnnouncement(id: annId) } label: {
+                                            Label(L10n.deleteAnnouncement, systemImage: "trash")
+                                        }
                                     }
                                 }
-                            }
+                        }
                     }
                 }
             }
@@ -342,158 +319,91 @@ struct TeamView: View {
     private func teamChatTab(team: Team) -> some View {
         VStack(spacing: 8) {
             ScrollView {
-                LazyVStack(spacing: 10) {
-                    ForEach(viewModel.messages) { msg in
-                        let isMine = msg.senderId == viewModel.currentUser?.id
-                        HStack {
-                            if isMine { Spacer(minLength: 48) }
-
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(msg.senderName)
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundColor(.secondary)
-
-                                Text(msg.text)
-                                    .font(.body)
-                                    .foregroundColor(.primary)
-                                    .fixedSize(horizontal: false, vertical: true)
-
-                                Text(msg.createdAt.formatted(.dateTime.hour().minute()))
-                                    .font(.caption2)
-                                    .foregroundColor(.secondary)
-                                    .frame(maxWidth: .infinity, alignment: .trailing)
+                NativeGlassContainer(spacing: 10) {
+                    LazyVStack(spacing: 10) {
+                        ForEach(viewModel.messages) { msg in
+                            let isMine = msg.senderId == viewModel.currentUser?.id
+                            HStack {
+                                if isMine { Spacer(minLength: 48) }
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(msg.senderName).font(.caption2.weight(.semibold)).foregroundColor(.secondary)
+                                    Text(msg.text).font(.body).foregroundColor(.primary).fixedSize(horizontal: false, vertical: true)
+                                    Text(msg.createdAt.formatted(.dateTime.hour().minute()))
+                                        .font(.caption2).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: .trailing)
+                                }
+                                .padding(.horizontal, 14).padding(.vertical, 10)
+                                .frame(maxWidth: 290, alignment: .leading)
+                                .liquidGlass(cornerRadius: 18, kind: isMine ? .interactive : .regular, isDark: isDark)
+                                if !isMine { Spacer(minLength: 48) }
                             }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .frame(maxWidth: 290, alignment: .leading)
-                            .liquidGlass(
-                                cornerRadius: 18,
-                                kind: isMine ? .interactive : .regular,
-                                isDark: isDark
-                            )
-
-                            if !isMine { Spacer(minLength: 48) }
+                            .id(msg.id)
                         }
-                        .id(msg.id)
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+                .padding(.horizontal, 12).padding(.vertical, 6)
             }
 
             if let preview = pendingPhotoPreview {
                 HStack(spacing: 10) {
-                    Image(uiImage: preview)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 54, height: 54)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                    Text("Photo ready to send")
-                        .font(.caption.weight(.medium))
+                    Image(uiImage: preview).resizable().scaledToFill()
+                        .frame(width: 54, height: 54).clipShape(RoundedRectangle(cornerRadius: 12))
+                    Text("Photo ready to send").font(.caption.weight(.medium))
                     Spacer()
                     Button {
-                        pendingPhotoData = nil
-                        pendingPhotoPreview = nil
-                        selectedPhotoItem = nil
-                    } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundColor(.secondary)
-                    }
+                        pendingPhotoData = nil; pendingPhotoPreview = nil; selectedPhotoItem = nil
+                    } label: { Image(systemName: "xmark.circle.fill").foregroundColor(.secondary) }
                 }
                 .padding(10)
                 .liquidGlass(cornerRadius: 16, kind: .regular, isDark: isDark)
                 .padding(.horizontal, 12)
             }
 
-            HStack(spacing: 8) {
-                PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                    Image(systemName: "paperclip")
-                        .foregroundColor(.primary)
-                        .padding(8)
+            NativeGlassContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                        Image(systemName: "paperclip").foregroundColor(.primary).padding(8)
+                    }
+                    avatarCircle(title: team.name, size: 28)
+                    TextField("Message team...", text: $chatDraft).padding(.vertical, 8)
+                    Button {
+                        let text = chatDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                        let hasPhoto = pendingPhotoData != nil
+                        guard !text.isEmpty || hasPhoto else { return }
+                        chatDraft = ""; pendingPhotoData = nil; pendingPhotoPreview = nil; selectedPhotoItem = nil
+                        handleSendMessage(text.isEmpty ? "[Photo]" : text)
+                    } label: {
+                        Image(systemName: "paperplane.fill")
+                            .foregroundColor(isDark ? .black : .white).padding(9)
+                            .background(Circle().fill(isDark ? Color.white : Color.black))
+                    }
                 }
-
-                avatarCircle(title: team.name, size: 28)
-
-                TextField("Message team...", text: $chatDraft)
-                    .padding(.vertical, 8)
-
-                Button {
-                    let text = chatDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let hasPhoto = pendingPhotoData != nil
-                    guard !text.isEmpty || hasPhoto else { return }
-                    chatDraft = ""
-                    pendingPhotoData = nil
-                    pendingPhotoPreview = nil
-                    selectedPhotoItem = nil
-
-                    let outbound = text.isEmpty ? "[Photo]" : text
-                    handleSendMessage(outbound)
-                } label: {
-                    Image(systemName: "paperplane.fill")
-                        .foregroundColor(isDark ? .black : .white)
-                        .padding(9)
-                        .background(Circle().fill(isDark ? Color.white : Color.black))
-                }
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .liquidGlass(cornerRadius: 999, kind: .interactive, isDark: isDark)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .liquidGlass(cornerRadius: 999, kind: .interactive, isDark: isDark)
-            .padding(.horizontal, 12)
-            .padding(.bottom, 10)
+            .padding(.horizontal, 12).padding(.bottom, 10)
         }
     }
-
-    // MARK: - Actions
 
     private func handleBanToggle(userId: String, isBanned: Bool) {
-        Task { @MainActor in
-            if isBanned {
-                await viewModel.unbanUser(userId)
-            } else {
-                await viewModel.banUser(userId)
-            }
-        }
+        Task { @MainActor in if isBanned { await viewModel.unbanUser(userId) } else { await viewModel.banUser(userId) } }
     }
-
     private func handleAdminToggle(userId: String, isAdmin: Bool) {
-        Task { @MainActor in
-            if isAdmin {
-                await viewModel.removeAdmin(userId)
-            } else {
-                await viewModel.makeAdmin(userId)
-            }
-        }
+        Task { @MainActor in if isAdmin { await viewModel.removeAdmin(userId) } else { await viewModel.makeAdmin(userId) } }
     }
-
     private func handleVerifiedToggle(userId: String, verified: Bool) {
-        Task { @MainActor in
-            await viewModel.setVerifiedTick(for: userId, isVerified: verified)
-        }
+        Task { @MainActor in await viewModel.setVerifiedTick(for: userId, isVerified: verified) }
     }
-
     private func handleDeleteAnnouncement(id: String) {
-        Task { @MainActor in
-            await viewModel.deleteAnnouncement(id)
-        }
+        Task { @MainActor in await viewModel.deleteAnnouncement(id) }
     }
-
     private func handleSendMessage(_ text: String) {
-        Task { @MainActor in
-            await viewModel.sendMessage(text)
-        }
+        Task { @MainActor in await viewModel.sendMessage(text) }
     }
-
-    // MARK: - Helpers & Sheets
 
     private func avatarCircle(title: String, size: CGFloat) -> some View {
-        Circle()
-            .fill(.ultraThinMaterial)
-            .frame(width: size, height: size)
-            .overlay(
-                Text(String(title.prefix(1)).uppercased())
-                    .font(.system(size: size * 0.4, weight: .bold))
-                    .foregroundColor(.primary)
-            )
-            .overlay(Circle().stroke(Color.primary.opacity(0.14), lineWidth: 0.8))
+        Circle().frame(width: size, height: size)
+            .liquidGlass(cornerRadius: 999, kind: .regular, isDark: isDark)
+            .overlay(Text(String(title.prefix(1)).uppercased()).font(.system(size: size * 0.4, weight: .bold)).foregroundColor(.primary))
     }
 
     private func teamInfoSheet(team: Team) -> some View {
@@ -529,10 +439,7 @@ struct TeamView: View {
                     Button(L10n.setRankButton) {
                         guard let member = rankMember, !rankTitle.isEmpty else { return }
                         let id = member.id, title = rankTitle, color = rankColorHex
-                        Task { @MainActor in
-                            await viewModel.setRank(for: id, title: title, colorHex: color)
-                            showingRankSheet = false
-                        }
+                        Task { @MainActor in await viewModel.setRank(for: id, title: title, colorHex: color); showingRankSheet = false }
                     }
                 }
             }
@@ -571,8 +478,7 @@ struct TeamView: View {
 struct SectionHeader: View {
     let title: String
     var body: some View {
-        HStack { Text(title).font(.footnote.weight(.semibold)).foregroundColor(.secondary); Spacer() }
-            .padding(.horizontal, 14)
+        HStack { Text(title).font(.footnote.weight(.semibold)).foregroundColor(.secondary); Spacer() }.padding(.horizontal, 14)
     }
 }
 
@@ -583,8 +489,7 @@ struct EmptyState: View {
             Image(systemName: icon).font(.system(size: 32)).foregroundColor(.secondary)
             Text(title).font(.subheadline.weight(.semibold))
             Text(subtitle).font(.caption).foregroundColor(.secondary).multilineTextAlignment(.center)
-        }
-        .padding(20).frame(maxWidth: .infinity)
+        }.padding(20).frame(maxWidth: .infinity)
     }
 }
 
@@ -616,32 +521,23 @@ struct MemberRow: View {
     var onToggleAdmin: (() -> Void)?
     var onToggleVerified: (() -> Void)?
 
-    private var showsVerifiedTick: Bool {
-        member.isVerified || member.role == .superAdmin
-    }
+    private var showsVerifiedTick: Bool { member.isVerified || member.role == .superAdmin }
 
     var body: some View {
         HStack(spacing: 12) {
-            Circle()
-                .fill(.ultraThinMaterial)
-                .frame(width: 44, height: 44)
+            Circle().frame(width: 44, height: 44)
+                .liquidGlass(cornerRadius: 999, kind: .clear, isDark: isDark)
                 .overlay(Text(String(member.displayName.prefix(1)).uppercased()).font(.headline))
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
                     Text(member.displayName).font(.subheadline.weight(.semibold))
-                    if showsVerifiedTick {
-                        Image(systemName: "checkmark.seal.fill").font(.caption).foregroundColor(.primary)
-                    }
-                    if member.isBanned {
-                        Text(L10n.bannedLabel).font(.caption2.weight(.bold)).foregroundColor(.secondary)
-                    }
+                    if showsVerifiedTick { Image(systemName: "checkmark.seal.fill").font(.caption).foregroundColor(.primary) }
+                    if member.isBanned { Text(L10n.bannedLabel).font(.caption2.weight(.bold)).foregroundColor(.secondary) }
                 }
                 HStack(spacing: 6) {
                     Text("@\(member.username)").font(.caption).foregroundColor(.secondary)
-                    if let rank = member.rank, !rank.isEmpty {
-                        RankBadge(rank: rank, colorHex: member.rankColorHex)
-                    }
+                    if let rank = member.rank, !rank.isEmpty { RankBadge(rank: rank, colorHex: member.rankColorHex) }
                 }
             }
 
@@ -649,21 +545,15 @@ struct MemberRow: View {
 
             Menu {
                 if let onSetRank { Button(L10n.setRank, action: onSetRank) }
-                if let onToggleVerified {
-                    Button(member.isVerified ? "Remove Blue Tick" : "Give Blue Tick", action: onToggleVerified)
-                }
+                if let onToggleVerified { Button(member.isVerified ? "Remove Blue Tick" : "Give Blue Tick", action: onToggleVerified) }
                 if canManageAdmin, let onToggleAdmin {
                     let isAdmin = member.role == .admin || member.role == .superAdmin
                     Button(isAdmin ? "Demote Admin" : "Make Admin", action: onToggleAdmin)
                 }
                 if let onBanUnban {
-                    Button(role: .destructive, action: onBanUnban) {
-                        Text(member.isBanned ? L10n.unbanLabel : L10n.banLabel)
-                    }
+                    Button(role: .destructive, action: onBanUnban) { Text(member.isBanned ? L10n.unbanLabel : L10n.banLabel) }
                 }
-            } label: {
-                Image(systemName: "ellipsis.circle").foregroundColor(.secondary)
-            }
+            } label: { Image(systemName: "ellipsis.circle").foregroundColor(.secondary) }
         }
         .padding(12)
         .liquidGlass(cornerRadius: 16, kind: .regular, isDark: isDark)
