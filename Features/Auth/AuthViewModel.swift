@@ -32,7 +32,9 @@ final class AuthViewModel: ObservableObject {
 
     // MARK: - Loading & Error
     @Published var isLoading = false
+    @Published var isTeamLoading = false
     @Published var errorMessage: String?
+    @Published var teamErrorMessage: String?
     @Published var connectionStatusText: String?
 
     // MARK: - Data
@@ -47,6 +49,7 @@ final class AuthViewModel: ObservableObject {
     private var pendingTeam: Team?
     private var pendingInviteCode: String?
     private var pendingIsOwnerInvite: Bool = false
+    private var activeTeamFetchTask: Task<Void, Never>?
 
     var colorScheme: ColorScheme? { isDarkMode ? .dark : .light }
     var isLoggedIn: Bool { storage.token != nil }
@@ -76,7 +79,7 @@ final class AuthViewModel: ObservableObject {
     // MARK: - Session
 
     func restoreSession() {
-        guard let token = storage.token else {
+        guard let token = storage.token, !token.isEmpty else {
             screen = .teamCodeLogin
             return
         }
@@ -86,8 +89,8 @@ final class AuthViewModel: ObservableObject {
         Task {
             let meOk = await fetchMe()
             if meOk, let teamId = currentUser?.teamId, !teamId.isEmpty {
-                await fetchTeamData(teamId: teamId)
                 screen = .lobby
+                scheduleTeamFetch(teamId: teamId)
                 connectSocket(teamId: teamId)
             } else {
                 clearSession()
@@ -106,6 +109,8 @@ final class AuthViewModel: ObservableObject {
 
     private func clearSession() {
         storage.clear()
+        activeTeamFetchTask?.cancel()
+        activeTeamFetchTask = nil
         disconnectSocket()
         currentUser = nil
         currentTeam = nil
@@ -116,6 +121,10 @@ final class AuthViewModel: ObservableObject {
         announcements = []
         ranks = []
         messages = []
+        errorMessage = nil
+        teamErrorMessage = nil
+        isLoading = false
+        isTeamLoading = false
         screen = .teamCodeLogin
     }
 
@@ -128,13 +137,18 @@ final class AuthViewModel: ObservableObject {
         return data
     }
 
-    private func handleError(_ error: Error) {
+    private func describeError(_ error: Error) -> String {
         if let netError = error as? NetworkError {
-            errorMessage = netError.errorDescription ?? error.localizedDescription
-        } else {
-            errorMessage = error.localizedDescription
+            return netError.errorDescription ?? error.localizedDescription
         }
-        isLoading = false
+        return error.localizedDescription
+    }
+
+    private func handleError(_ error: Error) {
+        errorMessage = describeError(error)
+        #if DEBUG
+        print("[AuthViewModel] Error: \(error)")
+        #endif
     }
 
     private func run<T>(_ block: () async throws -> T) async -> T? {
@@ -154,6 +168,45 @@ final class AuthViewModel: ObservableObject {
     func navigateTo(_ route: AppRoute) { router.push(route) }
     func pop() { router.pop() }
     func popToRoot() { router.popToRoot() }
+
+    func enterTeamScreen() {
+        teamErrorMessage = nil
+        let resolvedTeamId = resolvedTeamId()
+        if currentTeam == nil, let teamId = resolvedTeamId {
+            currentTeam = Team(
+                id: teamId,
+                name: "Beat Team",
+                bio: "Beat Team",
+                profileImageURL: nil,
+                inviteCode: "org12-ZXVedadx",
+                ownerId: "",
+                adminIds: [],
+                memberIds: [],
+                announcement: nil
+            )
+        }
+        screen = .team
+        if let teamId = resolvedTeamId {
+            scheduleTeamFetch(teamId: teamId)
+            connectSocket(teamId: teamId)
+        } else {
+            teamErrorMessage = "شناسه تیم یافت نشد. دوباره وارد شوید."
+        }
+    }
+
+    func resolvedTeamId() -> String? {
+        if let id = currentTeam?.id, !id.isEmpty { return id }
+        if let id = currentUser?.teamId, !id.isEmpty { return id }
+        if let id = pendingTeam?.id, !id.isEmpty { return id }
+        return nil
+    }
+
+    func scheduleTeamFetch(teamId: String) {
+        activeTeamFetchTask?.cancel()
+        activeTeamFetchTask = Task { [weak self] in
+            await self?.fetchTeamData(teamId: teamId)
+        }
+    }
 
     // MARK: - Auth
 
@@ -226,7 +279,7 @@ final class AuthViewModel: ObservableObject {
         pendingTeam = nil
 
         if let team = currentTeam {
-            await fetchTeamData(teamId: team.id)
+            scheduleTeamFetch(teamId: team.id)
             connectSocket(teamId: team.id)
         }
         screen = .requestSent
@@ -253,30 +306,73 @@ final class AuthViewModel: ObservableObject {
         currentUser = user
 
         if let teamId = user.teamId, !teamId.isEmpty {
-            await fetchTeamData(teamId: teamId)
+            currentTeam = Team(
+                id: teamId,
+                name: currentTeam?.name ?? "Beat Team",
+                bio: currentTeam?.bio ?? "Beat Team",
+                profileImageURL: currentTeam?.profileImageURL,
+                inviteCode: currentTeam?.inviteCode ?? "org12-ZXVedadx",
+                ownerId: currentTeam?.ownerId ?? "",
+                adminIds: currentTeam?.adminIds ?? [],
+                memberIds: currentTeam?.memberIds ?? [],
+                announcement: currentTeam?.announcement
+            )
+            screen = .lobby
+            scheduleTeamFetch(teamId: teamId)
             connectSocket(teamId: teamId)
-        } else if let fallbackTeam = currentTeam {
-            await fetchTeamData(teamId: fallbackTeam.id)
-            connectSocket(teamId: fallbackTeam.id)
+            return
         }
+
+        if let fallbackTeam = currentTeam {
+            screen = .lobby
+            scheduleTeamFetch(teamId: fallbackTeam.id)
+            connectSocket(teamId: fallbackTeam.id)
+            return
+        }
+
         screen = .lobby
     }
 
     @discardableResult
     private func fetchMe() async -> Bool {
-        return await run {
+        do {
             let response: APIResponse<UserDTO> = try await networkService.request(AuthEndpoint.me)
             let dto = try unwrap(response)
             currentUser = User(from: dto)
+            errorMessage = nil
             return true
-        } ?? false
+        } catch {
+            #if DEBUG
+            print("[AuthViewModel] fetchMe error: \(error)")
+            #endif
+            return false
+        }
     }
 
     // MARK: - Team Data
 
     func fetchTeamData(teamId: String) async {
-        _ = await run {
-            let response: APIResponse<TeamDTO> = try await networkService.request(TeamEndpoint.team(teamId))
+        let cleanId = teamId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanId.isEmpty else { return }
+
+        isTeamLoading = true
+        teamErrorMessage = nil
+        defer { isTeamLoading = false }
+
+        do {
+            let response: APIResponse<TeamDTO> = try await withThrowingTaskGroup(of: APIResponse<TeamDTO>.self) { group in
+                group.addTask {
+                    try await self.networkService.request(TeamEndpoint.team(cleanId))
+                }
+                group.addTask {
+                    try await Task.sleep(nanoseconds: 15_000_000_000)
+                    throw NetworkError.serverError("اتصال به سرور تیم تایم‌اوت شد")
+                }
+                let first = try await group.next()!
+                group.cancelAll()
+                return first
+            }
+
             let dto = try unwrap(response)
 
             let resolvedBio: String = {
@@ -290,7 +386,7 @@ final class AuthViewModel: ObservableObject {
 
             currentTeam = Team(
                 id: dto.id,
-                name: dto.name,
+                name: dto.name.isEmpty ? "Beat Team" : dto.name,
                 bio: resolvedBio,
                 profileImageURL: dto.profileImageUrl,
                 inviteCode: resolvedInviteCode,
@@ -304,11 +400,18 @@ final class AuthViewModel: ObservableObject {
             ranks = members
                 .filter { $0.rank != nil }
                 .map { Rank(id: $0.id, title: $0.rank!, colorHex: $0.rankColorHex ?? "#9AA0A6", assignedTo: $0.id) }
+        } catch is CancellationError {
+            // Cancelled due to a newer refresh request
+        } catch {
+            teamErrorMessage = describeError(error)
+            #if DEBUG
+            print("[AuthViewModel] fetchTeamData error: \(error)")
+            #endif
         }
     }
 
     func refreshTeamData() async {
-        guard let teamId = currentTeam?.id ?? currentUser?.teamId, !teamId.isEmpty else { return }
+        guard let teamId = resolvedTeamId() else { return }
         await fetchTeamData(teamId: teamId)
     }
 
@@ -320,66 +423,66 @@ final class AuthViewModel: ObservableObject {
     }
 
     func setRank(for userId: String, title: String, colorHex: String) async {
-        guard let teamId = currentTeam?.id else { return }
+        guard let teamId = resolvedTeamId() else { return }
         _ = await run {
             let response: APIResponse<RankUpdateDTO> = try await networkService.request(
                 TeamEndpoint.setRank(teamId: teamId, userId: userId, title: title, colorHex: colorHex)
             )
             _ = try unwrap(response)
-            await refreshTeamData()
+            await fetchTeamData(teamId: teamId)
         }
     }
 
     func banUser(_ userId: String) async {
-        guard let teamId = currentTeam?.id else { return }
+        guard let teamId = resolvedTeamId() else { return }
         _ = await run {
             let _: APIResponse<EmptyDTO> = try await networkService.request(TeamEndpoint.ban(teamId: teamId, userId: userId))
-            await refreshTeamData()
+            await fetchTeamData(teamId: teamId)
         }
     }
 
     func unbanUser(_ userId: String) async {
-        guard let teamId = currentTeam?.id else { return }
+        guard let teamId = resolvedTeamId() else { return }
         _ = await run {
             let _: APIResponse<EmptyDTO> = try await networkService.request(TeamEndpoint.unban(teamId: teamId, userId: userId))
-            await refreshTeamData()
+            await fetchTeamData(teamId: teamId)
         }
     }
 
     func togglePremium(for userId: String) async {
-        guard let teamId = currentTeam?.id else { return }
+        guard let teamId = resolvedTeamId() else { return }
         _ = await run {
             let _: APIResponse<EmptyDTO> = try await networkService.request(
                 TeamEndpoint.premium(teamId: teamId, userId: userId, isPremium: true)
             )
-            await refreshTeamData()
+            await fetchTeamData(teamId: teamId)
         }
     }
 
     func makeAdmin(_ userId: String) async {
-        guard let teamId = currentTeam?.id else { return }
+        guard let teamId = resolvedTeamId() else { return }
         _ = await run {
             let _: APIResponse<EmptyDTO> = try await networkService.request(TeamEndpoint.makeAdmin(teamId: teamId, userId: userId))
-            await refreshTeamData()
+            await fetchTeamData(teamId: teamId)
         }
     }
 
     func removeAdmin(_ userId: String) async {
-        guard let teamId = currentTeam?.id else { return }
+        guard let teamId = resolvedTeamId() else { return }
         _ = await run {
             let _: APIResponse<EmptyDTO> = try await networkService.request(TeamEndpoint.removeAdmin(teamId: teamId, userId: userId))
-            await refreshTeamData()
+            await fetchTeamData(teamId: teamId)
         }
     }
 
     func postAnnouncement(title: String, message: String) async {
-        guard let teamId = currentTeam?.id else { return }
+        guard let teamId = resolvedTeamId() else { return }
         _ = await run {
             let response: APIResponse<AnnouncementDTO> = try await networkService.request(
                 TeamEndpoint.createAnnouncement(teamId: teamId, title: title, message: message)
             )
             _ = try unwrap(response)
-            await refreshTeamData()
+            await fetchTeamData(teamId: teamId)
         }
     }
 
@@ -408,7 +511,7 @@ final class AuthViewModel: ObservableObject {
             )
             let dto = try unwrap(response)
             currentUser = User(from: dto.user)
-            if let teamId = currentTeam?.id ?? currentUser?.teamId, !teamId.isEmpty {
+            if let teamId = resolvedTeamId() {
                 await fetchTeamData(teamId: teamId)
             }
         }
@@ -464,7 +567,7 @@ final class AuthViewModel: ObservableObject {
     }
 
     func sendMessage(_ text: String) async {
-        guard let teamId = currentTeam?.id else { return }
+        guard let teamId = resolvedTeamId() else { return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
@@ -482,7 +585,7 @@ final class AuthViewModel: ObservableObject {
     }
 
     func deleteAnnouncement(_ id: String) async {
-        guard currentTeam?.id != nil else { return }
+        guard resolvedTeamId() != nil else { return }
         _ = await run {
             let _: APIResponse<EmptyDTO> = try await networkService.request(AnnouncementEndpoint.delete(id))
             await refreshTeamData()
