@@ -17,9 +17,11 @@ struct UserProfileView: View {
     @State private var isSaving = false
     @State private var statusMessage: String?
 
+    private var isDark: Bool { viewModel.isDarkMode }
+
     var body: some View {
         ZStack {
-            LiquidGlassBackdrop()
+            LiquidGlassBackdrop(isDark: isDark)
 
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 18) {
@@ -32,15 +34,17 @@ struct UserProfileView: View {
                                 Text("Back")
                             }
                             .font(.subheadline.weight(.semibold))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
-                            .liquidGlass(cornerRadius: 12, kind: .interactive)
+                            .foregroundColor(.primary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 9)
+                            .liquidGlass(cornerRadius: 999, kind: .interactive, isDark: isDark)
                         }
+                        .buttonStyle(.plain)
+
                         Spacer()
-                        Text("Profile").font(.headline.bold()).foregroundColor(.white)
+                        Text("Profile").font(.headline.bold()).foregroundColor(.primary)
                         Spacer()
-                        Color.clear.frame(width: 64, height: 32)
+                        Color.clear.frame(width: 72, height: 32)
                     }
 
                     VStack(spacing: 14) {
@@ -50,50 +54,64 @@ struct UserProfileView: View {
                                     Image(uiImage: previewImage)
                                         .resizable()
                                         .scaledToFill()
+                                } else if let urlStr = viewModel.currentUser?.profileImageURL,
+                                          let url = URL(string: urlStr), !urlStr.isEmpty {
+                                    AsyncImage(url: url) { image in
+                                        image.resizable().scaledToFill()
+                                    } placeholder: {
+                                        Image(systemName: "person.crop.circle.badge.plus")
+                                            .font(.system(size: 46))
+                                            .foregroundColor(.primary)
+                                    }
                                 } else {
                                     Image(systemName: "person.crop.circle.badge.plus")
                                         .font(.system(size: 46))
-                                        .foregroundColor(.cyan)
+                                        .foregroundColor(.primary)
                                 }
                             }
                             .frame(width: 112, height: 112)
                             .clipShape(Circle())
-                            .liquidGlass(cornerRadius: 56, kind: .interactive, tint: .cyan)
+                            .liquidGlass(cornerRadius: 999, kind: .interactive, isDark: isDark)
                         }
-                        .onChange(of: selectedPhotoItem) { newItem in
+                        .onChange(of: selectedPhotoItem) { _, newItem in
                             guard let newItem else { return }
-                            Task {
+                            Task { @MainActor in
                                 if let data = try? await newItem.loadTransferable(type: Data.self), !data.isEmpty {
                                     let detectedType = newItem.supportedContentTypes.first ?? .image
                                     if let uiImg = UIImage(data: data) {
                                         previewImage = uiImg
                                     }
                                     await viewModel.uploadAvatar(imageData: data, contentType: detectedType)
+                                    if viewModel.errorMessage == nil {
+                                        statusMessage = "Photo updated"
+                                    }
                                 }
                             }
                         }
 
                         Text("هر فرمت عکسی مجاز است")
                             .font(.caption.monospaced())
-                            .foregroundColor(.white.opacity(0.65))
+                            .foregroundColor(.secondary)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(20)
-                    .liquidGlass(cornerRadius: 22, kind: .regular, tint: .cyan)
+                    .liquidGlass(cornerRadius: 24, kind: .regular, isDark: isDark)
 
                     VStack(alignment: .leading, spacing: 12) {
                         TextField("Display Name", text: $displayName)
                             .padding(14)
-                            .liquidGlass(cornerRadius: 14, kind: .clear)
-                            .foregroundColor(.white)
+                            .liquidGlass(cornerRadius: 16, kind: .clear, isDark: isDark)
+                            .foregroundColor(.primary)
 
                         TextField("Bio", text: $bio)
                             .padding(14)
-                            .liquidGlass(cornerRadius: 14, kind: .clear)
-                            .foregroundColor(.white)
+                            .liquidGlass(cornerRadius: 16, kind: .clear, isDark: isDark)
+                            .foregroundColor(.primary)
 
                         if let statusMessage {
-                            Text(statusMessage).font(.caption.monospaced()).foregroundColor(.green)
+                            Text(statusMessage)
+                                .font(.caption.monospaced())
+                                .foregroundColor(.primary)
                         }
 
                         Button {
@@ -101,29 +119,31 @@ struct UserProfileView: View {
                             guard !name.isEmpty else { return }
                             isSaving = true
                             statusMessage = nil
-                            Task {
+                            Task { @MainActor in
                                 await viewModel.updateProfile(displayName: name, bio: bio)
                                 isSaving = false
-                                if viewModel.errorMessage == nil { statusMessage = "Saved" }
+                                if viewModel.errorMessage == nil {
+                                    statusMessage = "Saved"
+                                }
                             }
                         } label: {
                             Text(isSaving ? "Saving..." : "Save Changes")
                                 .font(.headline.bold())
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 14)
-                                .background(Color.cyan.opacity(0.9))
-                                .foregroundColor(.black)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .background(Capsule().fill(isDark ? Color.white : Color.black))
+                                .foregroundColor(isDark ? .black : .white)
                         }
+                        .buttonStyle(.plain)
                         .disabled(isSaving)
                     }
                     .padding(18)
-                    .liquidGlass(cornerRadius: 22, kind: .regular, tint: .cyan)
+                    .liquidGlass(cornerRadius: 24, kind: .regular, isDark: isDark)
                 }
                 .padding(18)
             }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(isDark ? .dark : .light)
         .onAppear {
             displayName = viewModel.currentUser?.displayName ?? ""
             bio = viewModel.currentUser?.bio ?? ""
